@@ -178,8 +178,8 @@
       @expired="expire" @detail="orderDetail = $event" @support="supportForOrder"
       @leave="back" @remit="startAnotherRemit"
     />
-    <RemitTickets v-else-if="ticketsOpen" ref="tickets" class="session-content"
-      :initial-ticket="noticeTicket" :order-reference="ticketOrder" @expired="expire" />
+    <RemitTickets v-else-if="ticketsOpen" ref="tickets"
+      :initial-ticket="noticeTicket" :order-reference="ticketOrder" :page-visible="props.pageVisible" @expired="expire" />
     <RemitPayoutDrafts v-else-if="payoutDraftsOpen" ref="payoutDraftsView" class="session-content" @expired="expire" />
     <RemitMaterials
       v-else-if="materialsOpen" ref="materialsView" :target-reference="materialTarget"
@@ -533,8 +533,8 @@ const usesFigmaSurface = computed(() => Boolean(
     || payoutDraftsOpen.value || (ordersOpen.value && !ticketsOpen.value && orderView.value?.usesFigmaSurface)),
 ));
 const usesReferenceSurface = computed(() => {
-  if (usesFigmaSurface.value || chatOpen.value || ticketsOpen.value || closureOpen.value) return false;
-  return ordersOpen.value || inboxOpen.value || materialsOpen.value || helpOpen.value || settingsOpen.value
+  if (usesFigmaSurface.value || chatOpen.value || closureOpen.value) return false;
+  return ordersOpen.value || inboxOpen.value || materialsOpen.value || ticketsOpen.value || helpOpen.value || settingsOpen.value
     || (profileOpen.value && !subPageOpen.value);
 });
 
