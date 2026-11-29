@@ -1,12 +1,11 @@
 <template>
   <view class="body draft-list">
     <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-    <text v-else-if="busy" class="description">正在读取…</text>
-    <text v-else-if="!items.length" class="description">暂无汇款草稿</text>
+    <text v-else-if="hasLoaded && !busy && !items.length" class="description">暂无汇款草稿</text>
     <view v-for="draft in items" :key="draft.record_no" class="card draft-card">
       <text class="draft-amount">€{{ formatAmount(draft.principal_minor) }}</text>
       <text class="description">{{ payments[draft.payment_method] }} · {{ payouts[draft.payout_method] }}</text>
-      <text class="description">{{ new Date(draft.draft_saved_at).toLocaleString() }}</text>
+      <text class="description">{{ formatRemitTimestamp(draft.draft_saved_at) }}</text>
       <view class="line">
         <button class="inline-action accent" :disabled="busy" @tap="$emit('resume', draft)">继续试算</button>
         <button class="inline-action" :disabled="busy" @tap="confirmRemove(draft)">移除草稿</button>
@@ -34,27 +33,33 @@ export interface RemitDraft {
 </script>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import request, { UnauthorizedError } from '@/request/http';
-import { formatAmount } from './previewOrder';
+import { formatAmount, formatRemitTimestamp } from './previewOrder';
+import { useRemitLoading } from './useRemitLoading';
 
+const props = defineProps<{ pageVisible: boolean }>();
 const emit = defineEmits<{ expired: []; resume: [draft: RemitDraft] }>();
 const items = ref<RemitDraft[]>([]);
+const hasLoaded = ref(false);
 const busy = ref(false);
+useRemitLoading(() => busy.value && props.pageVisible);
 const error = ref('');
 const page = ref(1);
 const pages = ref(0);
 const options = { handleUnauthorized: false };
 const payments = { sepa: 'SEPA 转账', applePay: 'Apple Pay', card: '银行卡付款' };
 const payouts = { wechat: '微信收款', bank: '银行卡收款' };
+let active = true;
 
 async function run(action: () => Promise<void>) {
-  if (busy.value) return;
+  if (!active || busy.value) return;
   busy.value = true;
   error.value = '';
   try {
     await action();
   } catch (reason) {
+    if (!active) return;
     if (reason instanceof UnauthorizedError) emit('expired');
     else error.value = reason instanceof Error ? reason.message : '操作失败，请重试';
   } finally {
@@ -66,11 +71,13 @@ async function query(next: number) {
   const result = await request.get<{ list: RemitDraft[]; page: number; total_pages: number }>(
     'app/remittance/drafts', { page: next }, options,
   );
+  if (!active) return;
   if (next > 1 && next > result.total_pages) {
     await query(Math.max(1, result.total_pages));
     return;
   }
   items.value = result.list;
+  hasLoaded.value = true;
   page.value = result.page;
   pages.value = result.total_pages;
 }
@@ -95,6 +102,7 @@ function confirmRemove(draft: RemitDraft) {
 }
 
 onMounted(() => load(1));
+onUnmounted(() => { active = false; });
 </script>
 
 <style scoped>

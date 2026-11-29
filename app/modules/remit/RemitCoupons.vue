@@ -5,14 +5,13 @@
       <button class="inline-action accent" :disabled="busy || !code.trim()" @tap="claim">兑换</button>
     </view>
     <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-    <text v-else-if="busy" class="description">处理中…</text>
-    <text v-else-if="!items.length" class="description">暂无优惠券</text>
+    <text v-else-if="hasLoaded && !busy && !items.length" class="description">暂无优惠券</text>
     <button class="inline-action accent" :disabled="busy" @tap="$emit('select', null)">不使用优惠券</button>
     <view v-for="item in items" :key="item.id" class="card coupon">
       <text>{{ item.title }}</text>
       <text v-if="item.title !== couponBenefit(item)" class="description">{{ couponBenefit(item) }}</text>
       <text v-if="item.payout_method" class="description">适用{{ item.payout_method === 'wechat' ? '微信' : '银行卡' }}收款</text>
-      <text class="description">有效期至 {{ new Date(item.expires_at).toLocaleString() }}</text>
+      <text class="description">有效期至 {{ formatRemitTimestamp(item.expires_at) }}</text>
       <button v-if="item.status === 'available'" class="inline-action accent" :disabled="busy" @tap="$emit('select', item)">使用此券</button>
       <button v-else-if="item.status === 'pending_claim'" class="inline-action accent" :disabled="busy" @tap="claimOffer(item.id)">领取优惠券</button>
       <text v-else class="description">{{ labels[item.status] }}</text>
@@ -30,10 +29,15 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 import request, { UnauthorizedError } from '@/request/http';
 import { couponBenefit, type MemberCoupon } from './memberCoupon';
+import { formatRemitTimestamp } from './previewOrder';
+import { useRemitLoading } from './useRemitLoading';
 
+const props = defineProps<{ pageVisible: boolean }>();
 const emit = defineEmits<{ expired: []; select: [coupon: MemberCoupon | null] }>();
 const options = { handleUnauthorized: false };
 const busy = ref(false);
+useRemitLoading(() => busy.value && props.pageVisible);
+const hasLoaded = ref(false);
 const error = ref('');
 const code = ref('');
 const items = ref<MemberCoupon[]>([]);
@@ -48,6 +52,7 @@ async function query(next: number) {
   const result = await request.get<{ list: MemberCoupon[]; page: number; total_pages: number }>('app/coupons', { page: next }, options);
   if (!active) return;
   items.value = result.list;
+  hasLoaded.value = true;
   page.value = result.page;
   pages.value = result.total_pages;
 }
@@ -71,27 +76,33 @@ function load(next: number) {
   return run(() => query(next));
 }
 
-function claim() {
-  return run(async () => {
-    if (!/^[a-z0-9]{20}$/i.test(code.value.trim())) {
-      error.value = '请输入 20 位字母或数字优惠码';
-      return;
-    }
-    await request.post('app/coupons/claim', { code: code.value.trim() }, options);
+async function claim() {
+  if (!active || busy.value) return;
+  const value = code.value.trim();
+  if (!/^[a-z0-9]{20}$/i.test(value)) {
+    error.value = '请输入 20 位字母或数字优惠码';
+    return;
+  }
+  let claimed = false;
+  await run(async () => {
+    await request.post('app/coupons/claim', { code: value }, options);
     if (!active) return;
     code.value = '';
-    uni.showToast({ title: '已领取优惠券', icon: 'success' });
+    claimed = true;
     await query(1);
   });
+  if (active && claimed) uni.showToast({ title: '已领取优惠券', icon: 'success' });
 }
 
-function claimOffer(id: string) {
-  return run(async () => {
+async function claimOffer(id: string) {
+  let claimed = false;
+  await run(async () => {
     const coupon = await request.post<MemberCoupon>(`app/coupons/${encodeURIComponent(id)}/claim`, {}, options);
     if (!active) return;
     items.value = items.value.map(item => item.id === id ? coupon : item);
-    uni.showToast({ title: '已领取优惠券', icon: 'success' });
+    claimed = true;
   });
+  if (active && claimed) uni.showToast({ title: '已领取优惠券', icon: 'success' });
 }
 
 onMounted(() => void load(1));

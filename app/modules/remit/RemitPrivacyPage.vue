@@ -1,21 +1,21 @@
 <template>
   <web-view v-if="useBundledPrivacy" src="/static/privacy.html" />
   <view v-else class="agreement-content">
-    <text v-if="loading">正在读取…</text>
-    <template v-else-if="error">
+    <template v-if="!loading && error">
       <text>{{ error }}</text>
       <button size="mini" @tap="load">重试</button>
       <button v-if="kind === 'privacy'" size="mini" @tap="showBundledPrivacy = true">查看内置隐私政策</button>
     </template>
-    <text v-else-if="document" class="agreement-body" selectable>{{ document.body }}</text>
-    <text v-else>{{ title }}尚未发布</text>
+    <text v-else-if="!loading && document" class="agreement-body" selectable>{{ document.body }}</text>
+    <text v-else-if="!loading">{{ title }}尚未发布</text>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import request from '@/request/http';
+import { useRemitLoading } from './useRemitLoading';
 
 interface PublishedDocument {
   body: string;
@@ -24,6 +24,8 @@ interface PublishedDocument {
 const kind = ref<'terms' | 'privacy'>('privacy');
 const document = ref<PublishedDocument | null>(null);
 const loading = ref(true);
+const pageVisible = ref(false);
+useRemitLoading(() => loading.value && pageVisible.value);
 const error = ref('');
 const showBundledPrivacy = ref(false);
 const title = computed(() => kind.value === 'terms' ? '用户协议' : '隐私政策');
@@ -51,6 +53,8 @@ onLoad((options) => {
   uni.setNavigationBarTitle({ title: title.value });
   void load();
 });
+onShow(() => { pageVisible.value = true; });
+onHide(() => { pageVisible.value = false; });
 </script>
 
 <style scoped>

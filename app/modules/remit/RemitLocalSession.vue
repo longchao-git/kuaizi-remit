@@ -170,8 +170,10 @@
       @payment="paymentEditor = confirmation.quote.payment_method"
       @edit="back"
     />
-    <RemitCoupons v-else-if="couponsOpen" class="session-content" @select="selectCoupon" @expired="expire" />
-    <RemitDrafts v-else-if="draftsOpen" class="session-content" @resume="resumeDraft" @expired="expire" />
+    <RemitCoupons v-else-if="couponsOpen" class="session-content" :page-visible="props.pageVisible"
+      @select="selectCoupon" @expired="expire" />
+    <RemitDrafts v-else-if="draftsOpen" class="session-content" :page-visible="props.pageVisible"
+      @resume="resumeDraft" @expired="expire" />
     <RemitOrders
       v-else-if="ordersOpen && !ticketsOpen" ref="orderView" :initial-order="returnOrder" :detail-only="inboxOpen"
       :page-visible="props.pageVisible"
@@ -1198,6 +1200,8 @@ onMounted(() => {
   min-height: 0;
 }
 .session-content {
+  grid-auto-rows: max-content;
+  align-content: start;
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
