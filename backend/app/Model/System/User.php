@@ -40,6 +40,14 @@ class User extends Authenticatable
 
     protected $table = 'users';
 
+    /** 会员视图仅显示西班牙区号和号码末四位。 */
+    public function maskedPhone(): ?string
+    {
+        $phone = $this->phone_e164;
+
+        return $phone !== null && preg_match('/^\+34[67][0-9]{8}$/D', $phone) === 1 ? '+34 ••••• '.substr($phone, -4) : null;
+    }
+
     /** 业务内部仍读取标准号码，模型序列化只使用显式脱敏视图。 */
     protected function phoneE164(): Attribute
     {

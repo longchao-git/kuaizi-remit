@@ -1,0 +1,108 @@
+<template>
+  <RemitRefreshScroll class="verified-accounts-page" :refresh="load">
+    <view class="body verified-accounts-content">
+      <text class="payout-note">仅支持实名认证用户本人的微信支付或中国银行卡。</text>
+      <view v-for="group in groups" :key="group.method" class="payout-group">
+        <text class="payout-group-title">{{ group.title }}</text>
+        <text v-if="group.error" class="description" role="alert">{{ group.error }}</text>
+        <template v-else-if="group.accounts">
+          <view v-for="account in group.accounts" :key="account.reference" class="line card payout-item">
+            <view class="payout-icon" aria-hidden="true">
+              <text v-if="group.method === 'wechat'">微</text>
+              <image v-else src="/static/remit/bank-card.svg" mode="aspectFit" />
+            </view>
+            <view class="payout-account-label">
+              <text class="block">{{ account.label }}</text>
+              <text class="description">本人已核验账户</text>
+            </view>
+          </view>
+          <text v-if="!group.accounts.length" class="description">暂无已核验账户</text>
+        </template>
+      </view>
+      <view class="payout-group">
+        <text class="payout-group-title">其他到账方式</text>
+        <view class="line card payout-item payout-unavailable">
+          <view class="payout-icon" aria-hidden="true">支</view>
+          <text class="payout-account-label">我的支付宝</text>
+          <text class="pill">即将开放</text>
+        </view>
+      </view>
+    </view>
+  </RemitRefreshScroll>
+</template>
+
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue';
+import { UnauthorizedError } from '@/request/http';
+import { getErrorMessage } from '@/shared/utils/error';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
+import { listPayoutAccounts, type PayoutAccount } from './payoutAccounts';
+import { useRemitLoading } from './useRemitLoading';
+
+interface AccountGroup {
+  method: 'bank' | 'wechat';
+  title: string;
+  accounts?: PayoutAccount[];
+  error?: string;
+}
+
+const emit = defineEmits<{ expired: [] }>();
+const props = defineProps<{ pageVisible: boolean }>();
+const groups = ref<AccountGroup[]>([
+  { method: 'wechat', title: '我的微信支付' },
+  { method: 'bank', title: '我的国内银行卡' },
+]);
+const loading = ref(false);
+let active = true;
+
+useRemitLoading(() => loading.value && props.pageVisible);
+
+async function load() {
+  if (!active || loading.value) return;
+  loading.value = true;
+  const results = await Promise.allSettled(groups.value.map(group => listPayoutAccounts(group.method)));
+  if (!active) return;
+  loading.value = false;
+  if (results.some(result => result.status === 'rejected' && result.reason instanceof UnauthorizedError)) {
+    emit('expired');
+    return;
+  }
+  results.forEach((result, index) => {
+    const group = groups.value[index];
+    group.accounts = result.status === 'fulfilled' ? result.value : undefined;
+    group.error = result.status === 'rejected' ? getErrorMessage(result.reason, '暂无法读取本人到账账户') : undefined;
+  });
+}
+
+onMounted(load);
+onUnmounted(() => { active = false; });
+</script>
+
+<style scoped>
+.verified-accounts-content { padding: 32rpx 32rpx 72rpx; }
+.payout-note {
+  display: block;
+  padding: 26rpx 32rpx;
+  border-radius: 28rpx;
+  background: #e7f6ee;
+  color: #267552;
+  font-size: 26rpx;
+  line-height: 1.45;
+}
+.payout-group { display: grid; gap: 16rpx; margin-top: 28rpx; }
+.payout-group-title { color: #565965; font-size: 28rpx; }
+.payout-item { justify-content: flex-start; gap: 22rpx; min-height: 120rpx; padding: 16rpx 22rpx; }
+.payout-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 80rpx;
+  height: 80rpx;
+  border-radius: 24rpx;
+  background: #eeebff;
+  color: var(--remit-accent);
+  font-weight: 700;
+}
+.payout-icon image { width: 44rpx; height: 44rpx; }
+.payout-account-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.payout-unavailable { opacity: .65; }
+</style>

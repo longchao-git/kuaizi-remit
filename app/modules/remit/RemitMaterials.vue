@@ -48,7 +48,7 @@
         </text>
         <view v-else class="material-editor-footer">
           <button class="primary" :disabled="busy || choosing || !reply.trim()" @tap="submit(editorTask)">
-            {{ busy ? '正在提交…' : '提交补件' }}
+            {{ busy ? '正在提交…' : '提交审核' }}
           </button>
         </view>
       </template>
@@ -57,7 +57,7 @@
           <view class="material-heading-icon">
             <image src="/static/remit/document.svg" mode="aspectFit" aria-hidden="true" />
           </view>
-          <text>需要补充资料</text>
+          <text>需要补充资金来源资料</text>
           <text class="description material-heading-detail">请按下方任务要求补充资料。</text>
         </view>
         <view class="card material-card">
@@ -68,7 +68,7 @@
           <text class="material-instruction">{{ task.instruction }}</text>
           <text class="material-deadline">截止 {{ formatRemitTimestamp(task.deadline_at) }}</text>
           <button v-if="task.can_submit" class="primary material-continue" :disabled="busy || choosing" @tap="select(task)">
-            补充资料
+            上传资料继续
           </button>
         </view>
       </template>
@@ -105,7 +105,7 @@ interface Attachment {
 }
 
 const emit = defineEmits<{ expired: []; leave: [] }>();
-const props = defineProps<{ targetReference: string }>();
+const props = defineProps<{ targetReference: string; startInEditor: boolean }>();
 const path = 'app/remittance/materials';
 const options = { handleUnauthorized: false };
 const labels = { '6001': '待提交', '6002': '已完成', '6003': '已过期' };
@@ -119,7 +119,7 @@ const task = computed(() => {
 const file = ref<Attachment>();
 const selected = ref('');
 const editorTask = computed(() => selected.value ? task.value : undefined);
-const pageTitle = computed(() => editorTask.value ? '上传资料' : '补充资料');
+const pageTitle = computed(() => editorTask.value ? '上传资料' : '订单需要处理');
 const reply = ref('');
 const busy = ref(false);
 const choosing = ref(false);
@@ -392,7 +392,7 @@ function submit(task: Task) {
 onMounted(() => run(async () => {
   timer = setInterval(() => { clock.value = Date.now(); }, 1000);
   await refreshTask();
-  if (active && task.value?.can_submit) selected.value = task.value.reference;
+  if (active && props.startInEditor && task.value?.can_submit) selected.value = task.value.reference;
 }));
 onUnmounted(() => {
   active = false;

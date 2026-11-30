@@ -44,6 +44,15 @@ final class YabandMaterialRequestRepository extends AbstractRepository
         return $this->query()->where('member_id', $member)->find($reference);
     }
 
+    /** 仅查同一会员、订单和渠道下未到期的待提交任务。 */
+    public function pendingReferenceForOrder(string $order, int $member, ?string $scope): ?string
+    {
+        return $this->query()->where('order_reference', $order)
+            ->where('member_id', $member)->where('channel_scope', $scope)
+            ->where('status', '6001')->where('deadline_at', '>', now())
+            ->orderBy('deadline_at')->orderBy('reference')->value('reference');
+    }
+
     public function register(string $question, array $fields): YabandMaterialRequest
     {
         return $this->query()->firstOrCreate(['question_id' => $question], ['reference' => (string) Str::uuid(), ...$fields]);

@@ -2,21 +2,21 @@
   <view
     class="remit remit-session"
     :class="{ 'remit-home': onHome, 'remit-figma-surface': usesFigmaSurface, 'remit-reference-surface': usesReferenceSurface,
-      'session-has-header': !onHome, 'session-figma-header': usesFigmaSurface && !orderView?.hasWhiteHeader }"
+      'session-has-header': !onHome, 'session-figma-header': usesFigmaSurface && !visibleOrderView?.hasWhiteHeader }"
     data-mode="local-session"
-    :data-screen="chatOpen ? 36 : undefined"
+    :data-screen="chatVisible ? 36 : undefined"
   >
     <view v-if="!onHome" class="top session-top">
       <button
-        v-if="showBack && (chatOpen || !orderView?.showingSentResult)" class="back-hit" role="button" tabindex="0" aria-label="返回"
+        v-if="showBack && !visibleOrderView?.showingSentResult" class="back-hit" role="button" tabindex="0" aria-label="返回"
         :disabled="(Boolean(confirmation) || settingsOpen) && busy" @tap="back"
       >
-        <view v-if="usesReferenceSurface || chatOpen" class="reference-back">
+        <view v-if="usesReferenceSurface || chatVisible" class="reference-back">
           <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
         </view>
         <image v-else class="round-icon" src="/static/remit/back.svg" mode="aspectFit" />
       </button>
-      <view v-if="chatOpen" class="chat-navigation-title">
+      <view v-if="chatVisible" class="chat-navigation-title">
         <text>{{ pageTitle }}</text>
         <text class="chat-navigation-status" :class="{ 'is-live': live && !status }">
           {{ live && !status ? '实时更新' : '可留言' }}
@@ -31,7 +31,8 @@
       >
         <image src="/static/remit/settings.svg" mode="aspectFit" aria-hidden="true" />
       </button>
-      <button v-if="!chatOpen && orderView?.showingSentResult" class="top-action" @tap="back">完成</button>
+      <button v-if="visibleOrderView?.showingSentResult" class="top-action" @tap="back">完成</button>
+      <button v-if="chatVisible" class="top-action" @tap="chatOrdersOpen = true">订单</button>
       <button v-if="inboxVisible" class="top-action"
         :disabled="!inbox?.canMarkAll" @tap="inbox?.markAll()">全部已读</button>
     </view>
@@ -41,8 +42,16 @@
       :page-visible="props.pageVisible && inboxVisible" :target-notice="targetNotice" @expired="expire"
       @unread="inboxCount = $event" @ticket="openTicket" @order="openNoticeOrder" @material="openNoticeMaterial" />
     <RemitHelp v-if="helpOpen" v-show="!chatOpen" class="session-content" @contact="chatOpen = true" />
-    <RemitSupportConversation v-if="chatOpen" :messages="messages" :sending="sending" :status="status"
+    <RemitSupportConversation v-if="chatOpen" v-show="chatVisible" :messages="messages" :sending="sending" :status="status"
       :order-reference="supportOrder" :send="send" :refresh="() => refresh()" />
+    <RemitOrders
+      v-if="chatOrdersOpen" ref="chatOrderView" :initial-order="supportOrder" :detail-only="Boolean(supportOrder)"
+      read-only :page-visible="props.pageVisible" @expired="expire"
+    />
+    <RemitMaterials
+      v-if="materialTarget" :key="materialTarget" ref="materialsView" :target-reference="materialTarget" :start-in-editor="!orderDetail"
+      @expired="expire" @leave="closeMaterials"
+    />
 
     <view v-if="!member && props.allowLocalLogin" class="body auth session-content">
       <text class="heading">测试账号登录</text>
@@ -149,6 +158,7 @@
         <button class="primary" :disabled="!payoutSelection.selected || busy" @tap="confirmSelectedPayout">使用此到账方式</button>
       </view>
     </view>
+    <RemitPayoutAccounts v-else-if="payoutAccountsOpen" :page-visible="props.pageVisible" @expired="expire" />
     <RemitOrderConfirmation
       v-else-if="confirmation"
       class="session-content"
@@ -165,21 +175,23 @@
     <RemitCoupons v-else-if="couponsOpen" :page-visible="props.pageVisible"
       @select="selectCoupon" @expired="expire" />
     <RemitOrders
-      v-else-if="ordersOpen" v-show="!chatOpen" ref="orderView" :initial-order="returnOrder" :detail-only="inboxOpen"
-      :page-visible="props.pageVisible && !chatOpen"
+      v-else-if="ordersOpen" v-show="!chatOpen && !materialTarget" ref="orderView" :initial-order="returnOrder" :detail-only="inboxOpen"
+      :page-visible="props.pageVisible && !chatOpen && !materialTarget"
       @expired="expire" @detail="orderDetail = $event" @support="supportForOrder"
-      @remit="startAnotherRemit"
+      @remit="startAnotherRemit" @material="openNoticeMaterial"
     />
     <RemitTickets v-else-if="noticeTicket" :key="noticeTicket"
       :ticket-id="noticeTicket" :page-visible="props.pageVisible" @expired="expire" />
-    <RemitMaterials
-      v-else-if="materialTarget" :key="materialTarget" ref="materialsView" :target-reference="materialTarget"
-      @expired="expire" @leave="closeMaterials"
-    />
     <RemitKyc v-else-if="kycOpen" v-show="!chatOpen" class="session-content" :page-visible="props.pageVisible && !chatOpen"
       @expired="expire" @home="leaveKycForHome" @support="chatOpen = true" />
     <view v-else-if="settingsOpen" class="body account-content settings-content session-content">
       <text class="account-section-title">账户与安全</text>
+      <view v-if="member?.masked_phone !== undefined" class="card account-link">
+        <view class="account-link-text">
+          <text>手机号码</text>
+          <text class="account-link-description">{{ member.masked_phone ?? '未绑定' }}</text>
+        </view>
+      </view>
       <button class="card account-link" :disabled="busy" @tap="confirmClosure">
         <image class="account-icon" src="/static/remit/shield.svg" mode="aspectFit" />
         <view class="account-link-text">
@@ -191,7 +203,7 @@
       <text class="account-section-title legal-section-title">服务与法律</text>
       <button class="card account-link" @tap="emit('terms')">
         <view class="account-link-text">
-          <text>用户协议</text>
+          <text>汇款服务协议</text>
           <text class="account-link-description">账号使用和汇款服务条款</text>
         </view>
         <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
@@ -259,7 +271,7 @@
           <view class="line quote-label"><text>汇款金额</text><text class="pill">EUR → CNY</text></view>
           <view class="currency">
             <view class="flag eu"><image src="/static/remit/eu.png" mode="scaleToFill" /></view><text>EUR</text>
-            <input v-model="amount" type="digit" maxlength="12" class="currency-amount" aria-label="联调汇款金额" />
+            <input v-model="amount" type="digit" maxlength="12" class="currency-amount" aria-label="汇款金额" />
           </view>
           <template v-if="quote">
             <view class="line quote-label"><text>收款金额</text><text class="muted">{{ quote.eta }}</text></view>
@@ -388,7 +400,9 @@ import RemitOrderConfirmation from './RemitOrderConfirmation.vue';
 import RemitMaterials from './RemitMaterials.vue';
 import RemitTickets from './RemitTickets.vue';
 import RemitKyc from './RemitKyc.vue';
+import RemitPayoutAccounts from './RemitPayoutAccounts.vue';
 import RemitEmptyState from './RemitEmptyState.vue';
+import { listPayoutAccounts, type PayoutAccount } from './payoutAccounts';
 import type { MemberCoupon } from './memberCoupon';
 import { declarationError, emptyDeclaration, fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';
 import { pendingNotice, syncMemberPush } from './memberPush';
@@ -411,11 +425,6 @@ interface QuoteEstimate {
   total_payable_minor: number;
   eta: string;
   payment_notice: string;
-}
-
-interface PayoutAccount {
-  reference: string;
-  label: string;
 }
 
 interface MemberRemittanceSummary {
@@ -460,11 +469,15 @@ const inboxOpen = ref(false);
 const quoting = ref(false);
 const targetNotice = ref<string>();
 const chatOpen = ref(false);
+const chatOrdersOpen = ref(false);
+const chatOrderView = ref<InstanceType<typeof RemitOrders>>();
+const chatVisible = computed(() => chatOpen.value && !chatOrdersOpen.value);
 const supportOrder = ref<string>();
 const helpOpen = ref(false);
 const couponsOpen = ref(false);
 const ordersOpen = ref(false);
 const profileOpen = ref(false);
+const payoutAccountsOpen = ref(false);
 const accountSummary = ref<MemberRemittanceSummary>();
 const accountSummaryLoading = ref(false);
 const settingsOpen = ref(false);
@@ -476,6 +489,10 @@ const materialTarget = ref<string>();
 const orderDetail = ref(false);
 const returnOrder = ref<string>();
 const orderView = ref<InstanceType<typeof RemitOrders>>();
+const visibleOrderView = computed(() => {
+  if (chatOrdersOpen.value) return chatOrderView.value;
+  if (!chatOpen.value && !materialTarget.value) return orderView.value;
+});
 const kycOpen = ref(false);
 const noticeTicket = ref<string>();
 const selectedCoupon = ref<MemberCoupon | null>(null);
@@ -494,7 +511,7 @@ let announcementRequest = 0;
 
 const subPageOpen = computed(() =>
   inboxOpen.value || chatOpen.value || helpOpen.value || couponsOpen.value || ordersOpen.value || noticeTicket.value ||
-  kycOpen.value || materialTarget.value || settingsOpen.value
+  kycOpen.value || materialTarget.value || settingsOpen.value || payoutAccountsOpen.value
   || Boolean(confirmation.value || payoutSelection.value || paymentEditor.value || declarationEditor.value),
 );
 const onHome = computed(() => Boolean(member.value) && !subPageOpen.value && !profileOpen.value);
@@ -502,16 +519,16 @@ const inboxVisible = computed(() => inboxOpen.value && !ordersOpen.value && !not
 useRemitLoading(() => quoting.value && onHome.value && props.pageVisible);
 const onCouponHome = computed(() => onHome.value && props.pageVisible);
 const showAccountSummary = computed(() => Boolean(member.value) && profileOpen.value && !subPageOpen.value && props.pageVisible);
-const onOrderTab = computed(() => ordersOpen.value && !chatOpen.value && !inboxOpen.value && !orderDetail.value);
+const onOrderTab = computed(() => ordersOpen.value && !chatOpen.value && !inboxOpen.value && !orderDetail.value && !materialTarget.value);
 const showTabs = computed(() => Boolean(member.value) && (!subPageOpen.value || onOrderTab.value));
 const showBack = computed(() => (subPageOpen.value && !onOrderTab.value) || (!member.value && !busy.value));
 const usesFigmaSurface = computed(() => Boolean(
-  !chatOpen.value && (paymentEditor.value || declarationEditor.value || payoutSelection.value || confirmation.value || kycOpen.value
-    || (ordersOpen.value && orderView.value?.usesFigmaSurface)),
+  !chatVisible.value && !materialTarget.value && (paymentEditor.value || declarationEditor.value || payoutSelection.value || confirmation.value
+    || payoutAccountsOpen.value || (!chatOrdersOpen.value && kycOpen.value) || visibleOrderView.value?.usesFigmaSurface),
 ));
 const usesReferenceSurface = computed(() => {
-  if (usesFigmaSurface.value || chatOpen.value) return false;
-  return ordersOpen.value || inboxOpen.value || Boolean(materialTarget.value || noticeTicket.value) || helpOpen.value || settingsOpen.value
+  if (usesFigmaSurface.value || chatVisible.value) return false;
+  return chatOrdersOpen.value || ordersOpen.value || inboxOpen.value || Boolean(materialTarget.value || noticeTicket.value) || helpOpen.value || settingsOpen.value
     || (profileOpen.value && !subPageOpen.value);
 });
 
@@ -526,16 +543,19 @@ const activeTab = computed<SessionTab>(() => ordersOpen.value ? 'orders' : profi
 const pageTitle = computed(() => {
   if (paymentEditor.value) return '付款方式';
   if (declarationEditor.value) return '补充汇款信息';
-  if (payoutSelection.value) return '人民币到账方式';
+  if (payoutSelection.value || payoutAccountsOpen.value) return '人民币到账方式';
   if (confirmation.value) {
     return '确认并付款';
   }
-  if (chatOpen.value) return '筷子闪汇客服';
+  if (chatOrdersOpen.value) {
+    return supportOrder.value || chatOrderView.value?.detailOpen ? chatOrderView.value?.detailTitle ?? '订单详情' : '汇款订单';
+  }
+  if (chatVisible.value) return '筷子闪汇客服';
+  if (materialTarget.value) return materialsView.value?.pageTitle ?? '订单需要处理';
   if (helpOpen.value) return '帮助与客服';
   if (couponsOpen.value) return '我的优惠券';
   if (noticeTicket.value) return '客服回复';
   if (ordersOpen.value) return orderDetail.value ? orderView.value?.detailTitle ?? '订单详情' : '汇款订单';
-  if (materialTarget.value) return materialsView.value?.pageTitle ?? '补充资料';
   if (inboxOpen.value) return '消息通知';
   if (kycOpen.value) return '身份认证';
   if (settingsOpen.value) return '设置';
@@ -543,7 +563,7 @@ const pageTitle = computed(() => {
   return member.value ? '汇款报价' : props.allowLocalLogin ? '测试账号登录' : '获取会话';
 });
 const { live, messages, refresh, refreshView, send, sending, status, unread } = useSupportChat(
-  () => chatOpen.value && props.pageVisible,
+  () => chatVisible.value && props.pageVisible,
   {
     listen: () => Boolean(member.value),
     expired: expire,
@@ -554,13 +574,19 @@ const { live, messages, refresh, refreshView, send, sending, status, unread } = 
 
 const accountLinks = computed(() => [
   {
-    label: '我的优惠券',
+    label: '我的人民币到账方式',
+    description: '查看已核验的微信和银行卡',
+    icon: '/static/remit/bank-card.svg',
+    open: () => { payoutAccountsOpen.value = true; },
+  },
+  {
+    label: '我的优惠',
     description: '领取优惠或兑换优惠码',
     icon: '/static/remit/coupon.svg',
     open: () => { couponsOpen.value = true; },
   },
   {
-    label: '身份认证',
+    label: '身份与汇款额度',
     description: '查询身份与汇款权限',
     icon: '/static/remit/identity.svg',
     open: () => { kycOpen.value = true; },
@@ -628,6 +654,8 @@ function back() {
     error.value = '';
   } else if (homeOffer.value && onCouponHome.value) {
     dismissHomeOffer();
+  } else if (chatOrdersOpen.value) {
+    if (supportOrder.value || !chatOrderView.value?.back()) chatOrdersOpen.value = false;
   } else if (chatOpen.value) {
     chatOpen.value = false;
     supportOrder.value = undefined;
@@ -638,6 +666,8 @@ function back() {
     if (!profileOpen.value) selectedCoupon.value = null;
   } else if (noticeTicket.value) {
     noticeTicket.value = undefined;
+  } else if (materialTarget.value) {
+    if (!materialsView.value?.back()) closeMaterials();
   } else if (ordersOpen.value) {
     if (inboxOpen.value) {
       ordersOpen.value = false;
@@ -647,8 +677,6 @@ function back() {
       returnOrder.value = undefined;
       if (!orderView.value?.back()) ordersOpen.value = false;
     }
-  } else if (materialTarget.value) {
-    if (!materialsView.value?.back()) closeMaterials();
   } else if (inboxOpen.value) {
     inboxOpen.value = false;
     targetNotice.value = undefined;
@@ -657,6 +685,8 @@ function back() {
   } else if (settingsOpen.value) {
     settingsOpen.value = false;
     error.value = '';
+  } else if (payoutAccountsOpen.value) {
+    payoutAccountsOpen.value = false;
   } else if (profileOpen.value) {
     profileOpen.value = false;
   } else if (!member.value && !busy.value) {
@@ -666,6 +696,7 @@ function back() {
 
 function closeMaterials() {
   materialTarget.value = undefined;
+  if (orderDetail.value) void orderView.value?.refreshStoredDetail();
 }
 
 function supportForOrder(reference: string) {
@@ -878,11 +909,13 @@ function clearSession() {
   announcementRequest++;
   announcement.value = null;
   chatOpen.value = false;
+  chatOrdersOpen.value = false;
   supportOrder.value = undefined;
   helpOpen.value = false;
   couponsOpen.value = false;
   ordersOpen.value = false;
   profileOpen.value = false;
+  payoutAccountsOpen.value = false;
   accountSummary.value = undefined;
   accountSummaryLoading.value = false;
   settingsOpen.value = false;
@@ -1048,10 +1081,7 @@ function confirmOrder(locked: QuoteEstimate) {
       openDeclaration(locked);
       return;
     }
-    const options = { handleUnauthorized: false };
-    const accounts = await request.get<PayoutAccount[]>(
-      'app/remittance/payout-accounts', { payout_method: payoutMethod.value }, options,
-    );
+    const accounts = await listPayoutAccounts(payoutMethod.value);
     if (quote.value?.record_no !== locked.record_no) return;
     if (locked.expires_at * 1000 <= Date.now()) {
       throw new Error('锁汇已过期，请重新报价');

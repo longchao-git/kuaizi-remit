@@ -30,7 +30,7 @@ final class PlatformMemberService
                 'id' => (string) $user->getKey(),
                 'name' => $user->name,
                 'email' => $generatedEmail ? null : $user->email,
-                'masked_phone' => $user->phone_e164 === null ? null : '+34 ••••• '.substr($user->phone_e164, -4),
+                'masked_phone' => $user->maskedPhone(),
                 'kyc_registered' => $link?->uid !== null,
                 'kyc_code' => $link?->statuses['kyc_status_code'] ?? null,
                 'created_at' => $user->created_at?->toISOString(),

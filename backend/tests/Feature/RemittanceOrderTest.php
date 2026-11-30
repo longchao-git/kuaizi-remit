@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Model\Remittance\YabandMaterialRequest;
 use App\Model\System\User;
 use App\Permission\RemittancePermission;
 use App\Repository\Remittance\RemittanceCouponRepository;
@@ -65,6 +66,47 @@ final class RemittanceOrderTest extends TestCase
         $this->getJson('/app/remittance/orders?status=refund')->assertOk()->assertJsonPath('data.total', 2)
             ->assertJsonPath('data.list.0.reference', $refundFailed)->assertJsonPath('data.list.1.reference', $refunded);
         $this->getJson('/app/remittance/orders?status=all')->assertUnprocessable();
+    }
+
+    public function test_order_detail_links_only_the_members_pending_material_for_the_same_order_and_channel(): void
+    {
+        Http::preventStrayRequests();
+        $member = User::factory()->create();
+        $other = User::factory()->create();
+        $order = $this->seedOrder($member, [
+            'channel_scope' => 'local',
+            'quote_snapshot' => json_encode(['payment_method' => 'sepa', 'payout_method' => 'bank'], JSON_THROW_ON_ERROR),
+        ]);
+        $otherOrder = $this->seedOrder($other);
+        $newMaterial = static fn (array $overrides = []): YabandMaterialRequest => YabandMaterialRequest::query()->create([
+            'reference' => (string) Str::uuid(), 'question_id' => (string) Str::uuid(),
+            'member_id' => $member->id, 'order_reference' => $order, 'channel_scope' => 'local',
+            'instruction' => '请上传资金来源证明', 'deadline_at' => now()->addDay(), ...$overrides,
+        ]);
+        $later = $newMaterial(['deadline_at' => now()->addDays(2)]);
+        $pending = $newMaterial();
+        $newMaterial(['deadline_at' => now()->addHour(), 'status' => '6002']);
+        $newMaterial(['deadline_at' => now()]);
+        $newMaterial(['deadline_at' => now()->addHour(), 'order_reference' => null]);
+        $newMaterial(['deadline_at' => now()->addHour(), 'order_reference' => $otherOrder]);
+        $foreign = $newMaterial(['deadline_at' => now()->addHour(), 'member_id' => $other->id]);
+        $newMaterial(['deadline_at' => now()->addHour(), 'channel_scope' => 'yaband:foreign']);
+
+        $this->withToken($member->createToken('member')->plainTextToken);
+        $this->getJson('/app/remittance/orders')->assertOk()
+            ->assertJsonPath('data.list.0.payout_method', 'bank')->assertJsonMissingPath('data.list.0.material_reference');
+        $path = '/app/remittance/orders/'.$order;
+        $this->getJson($path)->assertOk()->assertJsonPath('data.payment_method', 'sepa')
+            ->assertJsonPath('data.payout_method', 'bank')->assertJsonPath('data.material_reference', $pending->reference);
+        $this->getJson('/app/remittance/materials/'.$pending->reference)->assertOk()->assertJsonPath('data.order_reference', $order);
+        $this->getJson('/app/remittance/materials/'.$foreign->reference)->assertNotFound();
+        $this->getJson('/app/remittance/orders/'.$otherOrder)->assertNotFound();
+
+        $pending->forceFill(['status' => '6002'])->saveOrFail();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.material_reference', $later->reference);
+        $later->forceFill(['status' => '6002'])->saveOrFail();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.material_reference', null);
+        Http::assertNothingSent();
     }
 
     public function test_member_summary_counts_only_completed_real_orders_created_in_the_local_month(): void

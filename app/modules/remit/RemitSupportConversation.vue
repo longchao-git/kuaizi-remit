@@ -13,7 +13,7 @@
       </view>
     </RemitRefreshScroll>
     <view class="line chat-input chat-footer">
-      <input v-model="draft" placeholder="输入客服消息" aria-label="输入客服消息" maxlength="500" @confirm="submit" />
+      <input v-model="draft" placeholder="输入消息" aria-label="输入客服消息" maxlength="500" @confirm="submit" />
       <button class="inline-action accent" :disabled="!draft.trim() || sending" @tap="submit">发送</button>
     </view>
   </view>

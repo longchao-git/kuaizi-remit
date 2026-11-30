@@ -20,7 +20,7 @@
               <view class="line"><text>下单时间</text><text>{{ formatRemitTimestamp(detail.created_at) }}</text></view>
             </view>
             <text class="progress-notice">请勿重复付款。如需核验付款凭证，可联系筷子闪汇客服。</text>
-            <view class="order-actions progress-actions">
+            <view v-if="!readOnly" class="order-actions progress-actions">
               <button v-if="detail.payment_url" class="primary" :disabled="busy" @tap="continuePayment">继续付款</button>
               <button class="secondary progress-home" @tap="$emit('remit')">返回首页</button>
               <button class="secondary" @tap="$emit('support', detail.reference)">联系客服</button>
@@ -44,7 +44,7 @@
                 </view>
               </view>
             </view>
-            <view class="line card progress-help">
+            <view v-if="!readOnly" class="line card progress-help">
               <image class="progress-help-icon" src="/static/remit/support.svg" mode="aspectFit" aria-hidden="true" />
               <view class="progress-help-copy">
                 <text class="block">需要帮助？</text>
@@ -74,7 +74,7 @@
             </view>
             <text class="progress-notice sent-notice">汇款已下发，实际到账请以收款账户记录为准。</text>
             <view class="order-actions progress-actions">
-              <button class="primary" @tap="$emit('remit')">再次汇款</button>
+              <button v-if="!readOnly" class="primary" @tap="$emit('remit')">再次汇款</button>
               <button class="secondary" @tap="showSentResult = false">查看订单详情</button>
             </view>
           </template>
@@ -128,18 +128,25 @@
               状态更新时间 {{ formatRemitTimestamp(detail.provider_checked_at) }}
             </text>
             <view class="order-actions">
-              <button v-if="detail.payment_url" class="primary" :disabled="busy" @tap="continuePayment">继续付款</button>
+              <button v-if="!readOnly && detail.payment_url" class="primary" :disabled="busy" @tap="continuePayment">继续付款</button>
               <button v-if="orderStage === 'sent'" class="inline-action accent" :disabled="busy" @tap="showSentResult = !showSentResult">
                 查看汇款结果
               </button>
-              <view class="line order-action-pair">
-                <button class="secondary" @tap="$emit('support', detail.reference)">咨询这笔订单</button>
+              <view v-if="!readOnly" class="line order-action-pair">
+                <button class="secondary" @tap="$emit('support', detail.reference)">联系筷子闪汇客服</button>
                 <button v-if="!refundStatus && detail.status_label === '已下发'" class="primary" :disabled="busy" @tap="$emit('remit')">
                   再次汇款
                 </button>
               </view>
             </view>
           </template>
+          <view v-if="paymentLabel(detail) || payoutLabel(detail)" class="card order-breakdown">
+            <view v-if="paymentLabel(detail)" class="line"><text>付款方式</text><text>{{ paymentLabel(detail) }}</text></view>
+            <view v-if="payoutLabel(detail)" class="line"><text>到账方式</text><text>{{ payoutLabel(detail) }}</text></view>
+          </view>
+          <view v-if="!readOnly && detail.material_reference" class="order-actions">
+            <button class="primary" :disabled="busy" @tap="$emit('material', detail.material_reference)">补充资料</button>
+          </view>
         </view>
       </view>
     </RemitRefreshScroll>
@@ -165,7 +172,12 @@
             <text class="order-meta">{{ formatRemitTimestamp(order.created_at) }}</text>
           </view>
           <view class="line order-card-value">
-            <text class="order-card-label">{{ order.quote && !isRefund(order) ? '报价到账金额' : '汇款本金' }}</text>
+            <view>
+              <text v-if="payoutLabel(order)" class="block order-card-label">{{ payoutLabel(order) }}</text>
+              <text :class="payoutLabel(order) ? 'order-meta' : 'order-card-label'">
+                {{ order.quote && !isRefund(order) ? '报价到账金额' : '汇款本金' }}
+              </text>
+            </view>
             <view class="order-card-amounts">
               <template v-if="order.quote && !isRefund(order)">
                 <text class="order-amount">¥{{ formatAmount(order.quote.payout_minor) }}</text>
@@ -214,10 +226,26 @@ interface Order {
     channel_fee_minor?: number;
   };
   payment_url?: string | null;
+  payment_method?: string | null;
+  payout_method?: string | null;
+  material_reference?: string | null;
   can_refresh?: boolean;
   income_code?: string;
   outgoing_code?: string;
   refund_code?: string;
+}
+
+function paymentLabel(order: Order): string | undefined {
+  switch (order.payment_method) {
+    case 'sepa': return 'SEPA 银行转账';
+    case 'applePay': return 'Apple Pay';
+    case 'card': return '借记卡 / 信用卡';
+  }
+}
+
+function payoutLabel(order: Order): string | undefined {
+  if (order.payout_method === 'bank') return '银行卡收款';
+  if (order.payout_method === 'wechat') return '微信收款';
 }
 
 function displayStatus(order: Order): string {
@@ -228,9 +256,15 @@ const emit = defineEmits<{
   expired: [];
   detail: [open: boolean];
   support: [reference: string];
+  material: [reference: string];
   remit: [];
 }>();
-const props = withDefaults(defineProps<{ initialOrder?: string; detailOnly?: boolean; pageVisible?: boolean }>(), { pageVisible: true });
+const props = withDefaults(defineProps<{
+  initialOrder?: string;
+  detailOnly?: boolean;
+  pageVisible?: boolean;
+  readOnly?: boolean;
+}>(), { pageVisible: true });
 const path = 'app/remittance/orders';
 const options = { handleUnauthorized: false };
 const filters = [
@@ -243,6 +277,7 @@ type OrderFilter = (typeof filters)[number]['value'];
 const selectedFilter = ref<OrderFilter>('all');
 const items = ref<Order[]>([]);
 const detail = ref<Order>();
+const detailOpen = computed(() => Boolean(detail.value));
 const showOriginalQuote = ref(false);
 const showSentResult = ref(Boolean(props.initialOrder) && !props.detailOnly);
 const refundStatus = computed(() => {
@@ -314,7 +349,7 @@ function canAutoRefresh(): boolean {
   // #ifdef H5
   visible = visible && document.visibilityState === 'visible';
   // #endif
-  return active && visible;
+  return active && visible && !props.readOnly;
 }
 
 async function refreshDetail(automatic = false, showLoading = !automatic) {
@@ -449,8 +484,13 @@ function back(): boolean {
 
 function reload() {
   const reference = detail.value?.reference ?? (props.detailOnly ? props.initialOrder : undefined);
-  if (detail.value) return refreshDetail(false, false);
+  if (detail.value && !props.readOnly) return refreshDetail(false, false);
   return reference ? open(reference, false) : load(page.value, false);
+}
+
+function refreshStoredDetail() {
+  const reference = detail.value?.reference;
+  if (reference) return open(reference, false);
 }
 
 watch(() => props.pageVisible, (visible) => {
@@ -483,7 +523,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', visibilityChanged);
   // #endif
 });
-defineExpose({ back, detailTitle, usesFigmaSurface, hasWhiteHeader, showingSentResult });
+defineExpose({ back, detailOpen, detailTitle, usesFigmaSurface, hasWhiteHeader, showingSentResult, refreshStoredDetail });
 </script>
 
 <style scoped>

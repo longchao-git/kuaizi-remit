@@ -26,7 +26,8 @@ class MemberSessionTest extends TestCase
         $this->postJson('/api/app/auth/sms-login', $mobile + ['code' => '000000'])->assertJsonPath('code', 1001);
         $this->assertDatabaseCount('users', 0);
 
-        $first = $this->postJson('/api/app/auth/sms-login', $mobile + ['code' => $code])->assertJsonPath('code', 0);
+        $first = $this->postJson('/api/app/auth/sms-login', $mobile + ['code' => $code])->assertJsonPath('code', 0)
+            ->assertJsonPath('data.member.masked_phone', '+34 ••••• 0000')->assertDontSee($mobile['mobile']);
 
         // 验证码单次消费，重复使用失败。
         $this->postJson('/api/app/auth/sms-login', $mobile + ['code' => $code])->assertJsonPath('code', 1001);
@@ -44,7 +45,7 @@ class MemberSessionTest extends TestCase
         $this->assertArrayNotHasKey('phone_lookup', $savedMember->toArray());
         $this->assertDatabaseCount('users', 1);
         $this->withToken($second->json('data.token'))->getJson('/api/app/auth/current')
-            ->assertJsonPath('data', $first->json('data.member'));
+            ->assertJsonPath('data', $first->json('data.member'))->assertDontSee($mobile['mobile']);
         $this->app['auth']->forgetGuards();
         $this->postJson('/api/app/auth/logout')->assertJsonPath('data', true);
         $this->app['auth']->forgetGuards();
@@ -96,6 +97,7 @@ class MemberSessionTest extends TestCase
             ->assertOk()->assertExactJson(['code' => 0, 'msg' => '操作成功', 'data' => [
                 'memberId' => (string) $member->id,
                 'userName' => $member->name,
+                'masked_phone' => null,
             ]]);
         $this->app['auth']->forgetGuards();
         $this->getJson('/api/admin/remittance/rules')->assertForbidden();

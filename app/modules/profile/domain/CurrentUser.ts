@@ -9,4 +9,5 @@ export interface CurrentUser {
   userType?: UserType;
   email?: string;
   mobile?: string;
+  masked_phone?: string | null;
 }

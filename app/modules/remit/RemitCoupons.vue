@@ -1,11 +1,14 @@
 <template>
   <RemitRefreshScroll :refresh="() => load(page, false)">
     <view class="body coupon-list remit-scroll-body">
-      <view class="line redemption">
-        <input v-model="code" maxlength="64" placeholder="输入优惠码" aria-label="优惠码" @confirm="claim" />
-        <button class="inline-action accent" :disabled="busy || !code.trim()" @tap="claim">兑换</button>
+      <view class="redemption">
+        <input
+          v-model="code" class="redemption-input" maxlength="64" placeholder="输入优惠码" aria-label="优惠码"
+          @input="codeError = ''" @confirm="claim"
+        />
+        <button class="redemption-submit" hover-class="none" :disabled="busy || !code.trim()" @tap="claim">兑换</button>
       </view>
-      <text v-if="error" class="description offer" role="alert">{{ error }}</text>
+      <text v-if="codeError || error" class="description offer" role="alert">{{ codeError || error }}</text>
       <RemitEmptyState v-if="!error && hasLoaded && !busy && !items.length" title="暂无优惠券" image="/static/remit/coupon.svg" />
       <view v-for="item in items" :key="item.id" class="card coupon">
         <text>{{ item.title }}</text>
@@ -43,6 +46,7 @@ useRemitLoading(() => foregroundBusy.value && props.pageVisible);
 const hasLoaded = ref(false);
 const error = ref('');
 const code = ref('');
+const codeError = ref('');
 const items = ref<MemberCoupon[]>([]);
 const labels: Record<MemberCoupon['status'], string> = {
   available: '可用', pending_claim: '待领取', expired: '已过期', revoked: '已撤销', reserved: '待付款', redeemed: '已核销',
@@ -85,9 +89,10 @@ async function claim() {
   if (!active || busy.value) return;
   const value = code.value.trim();
   if (!/^[a-z0-9]{20}$/i.test(value)) {
-    error.value = '请输入 20 位字母或数字优惠码';
+    codeError.value = '请输入 20 位字母或数字优惠码';
     return;
   }
+  codeError.value = '';
   let claimed = false;
   await run(async () => {
     await request.post('app/coupons/claim', { code: value }, options);
@@ -116,7 +121,43 @@ onUnmounted(() => { active = false; });
 
 <style scoped lang="scss">
 .coupon-list { padding-bottom: 32rpx; }
-.redemption { gap: 16rpx; margin-bottom: 24rpx; }
-.redemption input { min-width: 0; flex: 1; padding: 16rpx; border-radius: 16rpx; background: #fff; }
+.redemption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+}
+.redemption-input,
+.redemption-submit {
+  box-sizing: border-box;
+  height: 84rpx;
+  border-radius: 24rpx;
+  font-size: 28rpx;
+}
+.redemption-input {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 24rpx;
+  background: #fff;
+}
+.redemption-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 136rpx;
+  margin: 0;
+  padding: 0 24rpx;
+  background: var(--remit-accent);
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.redemption-submit[disabled] {
+  background: #e9e4fc;
+  color: #6153a9;
+  opacity: 1;
+}
 .coupon { display: grid; gap: 12rpx; margin: 16rpx 0; padding: 20rpx; overflow-wrap: anywhere; }
 </style>

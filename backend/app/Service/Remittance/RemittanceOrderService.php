@@ -7,6 +7,7 @@ use App\Common\Result;
 use App\Model\Remittance\RemittanceOrder;
 use App\Repository\Remittance\RemittanceCouponRepository;
 use App\Repository\Remittance\RemittanceOrderRepository;
+use App\Repository\Remittance\YabandMaterialRequestRepository;
 use App\Repository\Remittance\YabandRemitMemberRepository;
 use App\Service\Notification\MemberNotificationService;
 use App\Service\Remittance\Yaband\YabandException;
@@ -30,6 +31,7 @@ final class RemittanceOrderService
         private DatabaseManager $database,
         private RemittanceCouponRepository $coupons,
         private YabandRemitMemberRepository $members,
+        private YabandMaterialRequestRepository $materials,
     ) {}
 
     /** 返回保存的订单。App 始终带当前会员编号作为归属条件。 */
@@ -56,12 +58,18 @@ final class RemittanceOrderService
         ];
     }
 
-    /** 会员只能读取自己的订单和当前可用付款信息。 */
+    /** 读取本人订单、可用付款信息和最早到期的待提交补件。 */
     public function details(string $reference, int $member): Result
     {
         $order = $this->orders->find($reference, $member);
+        if ($order === null) {
+            return Result::fail('订单不存在', 404);
+        }
 
-        return $order === null ? Result::fail('订单不存在', 404) : Result::success($this->format($order, paymentDetails: true));
+        return Result::success([
+            ...$this->format($order, paymentDetails: true),
+            'material_reference' => $this->materials->pendingReferenceForOrder($order->reference, $member, $order->channel_scope),
+        ]);
     }
 
     /** 先校验会员归属再访问上游，刷新后重新生成会员视图，不能返回员工字段。 */
@@ -247,6 +255,8 @@ final class RemittanceOrderService
             'status_label' => $this->statusLabel($order),
             'provider_checked_at' => $order->provider_checked_at?->toISOString(),
             'created_at' => $order->created_at->toISOString(),
+            'payment_method' => $order->quote_snapshot['payment_method'] ?? null,
+            'payout_method' => $order->quote_snapshot['payout_method'] ?? null,
         ];
         if ($order->quote_snapshot !== null) {
             $result['quote'] = array_intersect_key($order->quote_snapshot, array_flip([
@@ -264,8 +274,6 @@ final class RemittanceOrderService
             ...$result,
             'member_id' => (string) $order->member_id,
             'trade_id' => $order->provider_trade_id,
-            'payment_method' => $order->quote_snapshot['payment_method'] ?? null,
-            'payout_method' => $order->quote_snapshot['payout_method'] ?? null,
         ] : $result;
     }
 

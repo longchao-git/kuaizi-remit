@@ -115,9 +115,9 @@ final class MemberSessionService
         });
     }
 
-    /** 返回 App 需要的会员标识和显示名，不暴露账号敏感字段。 */
+    /** 返回会员标识、显示名和脱敏手机号。 */
     public function profile(User $member): array
     {
-        return ['memberId' => (string) $member->getKey(), 'userName' => $member->name];
+        return ['memberId' => (string) $member->getKey(), 'userName' => $member->name, 'masked_phone' => $member->maskedPhone()];
     }
 }

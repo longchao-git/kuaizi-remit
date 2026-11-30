@@ -39,7 +39,7 @@
       <view class="card confirmation-card">
         <view class="line"><text>汇款手续费</text><text>€{{ formatAmount(quote.base_fee_minor) }}</text></view>
         <view v-if="quote.discount_minor" class="line"><text>优惠减免</text><text>−€{{ formatAmount(quote.discount_minor) }}</text></view>
-        <view class="line"><text>付款通道费</text><text>€{{ formatAmount(quote.channel_fee_minor) }}</text></view>
+        <view class="line"><text>{{ quote.payment_method === 'sepa' ? '银行转账通道费' : '付款通道费' }}</text><text>€{{ formatAmount(quote.channel_fee_minor) }}</text></view>
         <view class="line confirmation-total"><text>合计支付</text><text>€{{ formatAmount(quote.total_payable_minor) }}</text></view>
       </view>
       <view class="confirmation-notice">
@@ -57,7 +57,7 @@
     <view class="footer confirmation-actions">
       <text v-if="expired" class="hint offer" role="alert">报价已过期，请返回重新报价</text>
       <text v-else-if="error" class="hint offer" role="alert">{{ error }}</text>
-      <button v-if="!expired" class="primary" :disabled="busy" @tap="confirm">{{ busy ? '提交中…' : '确认下单' }}</button>
+      <button v-if="!expired" class="primary" :disabled="busy" @tap="confirm">{{ busy ? '提交中…' : '确认并继续' }}</button>
     </view>
   </view>
 </template>
@@ -90,7 +90,7 @@ const props = defineProps<{
   pageVisible: boolean;
 }>();
 const emit = defineEmits<{ confirm: []; account: []; payment: [] }>();
-const payments = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '银行卡付款' };
+const payments = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '借记卡 / 信用卡' };
 const clock = ref(Date.now());
 const expired = computed(() => !props.quote.expires_at || clock.value >= props.quote.expires_at * 1000);
 let timer: ReturnType<typeof setInterval> | undefined;
