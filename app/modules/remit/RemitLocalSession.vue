@@ -112,7 +112,7 @@
         <button class="primary" @tap="saveDeclaration">{{ declarationEditor.quote ? '保存并继续' : '保存汇款信息' }}</button>
       </view>
     </view>
-    <view v-else-if="payoutSelection && !payoutDraftsOpen" class="payout-selection session-content">
+    <view v-else-if="payoutSelection" class="payout-selection session-content">
       <view class="payout-selection-content">
         <text class="payout-selection-note">仅支持实名认证用户本人的到账账户，付款前将核验账户信息。</text>
         <text class="payout-section-title">{{ payoutMethod === 'wechat' ? '我的微信收款账户' : '我的银行卡' }}</text>
@@ -137,14 +137,6 @@
           </button>
         </view>
         <RemitEmptyState v-else title="当前没有已核验的本人到账账户" image="/static/remit/bank-card.svg" />
-        <button class="card payout-selection-option payout-management" :disabled="busy" @tap="payoutDraftsOpen = true">
-          <text class="payout-selection-icon" aria-hidden="true">+</text>
-          <view class="payout-selection-label">
-            <text class="block">{{ payoutMethod === 'bank' ? '添加本人银行卡' : '管理本人收款资料' }}</text>
-            <text class="selection-detail">新增资料须先通过核验</text>
-          </view>
-          <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
-        </button>
         <text class="payout-section-title">其他到账方式</text>
         <view class="card payout-selection-option payout-unavailable">
           <text class="payout-selection-icon" aria-hidden="true">支</text>
@@ -158,7 +150,7 @@
       </view>
     </view>
     <RemitOrderConfirmation
-      v-else-if="confirmation && !payoutDraftsOpen"
+      v-else-if="confirmation"
       class="session-content"
       :quote="confirmation.quote"
       :account-label="confirmation.account.label"
@@ -180,7 +172,6 @@
     />
     <RemitTickets v-else-if="noticeTicket" :key="noticeTicket"
       :ticket-id="noticeTicket" :page-visible="props.pageVisible" @expired="expire" />
-    <RemitPayoutDrafts v-else-if="payoutDraftsOpen" ref="payoutDraftsView" @expired="expire" />
     <RemitMaterials
       v-else-if="materialTarget" :key="materialTarget" ref="materialsView" :target-reference="materialTarget"
       @expired="expire" @leave="closeMaterials"
@@ -397,7 +388,6 @@ import RemitOrderConfirmation from './RemitOrderConfirmation.vue';
 import RemitMaterials from './RemitMaterials.vue';
 import RemitTickets from './RemitTickets.vue';
 import RemitKyc from './RemitKyc.vue';
-import RemitPayoutDrafts from './RemitPayoutDrafts.vue';
 import RemitEmptyState from './RemitEmptyState.vue';
 import type { MemberCoupon } from './memberCoupon';
 import { declarationError, emptyDeclaration, fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';
@@ -482,8 +472,6 @@ const closingAccount = ref(false);
 useRemitLoading(() => closingAccount.value && props.pageVisible);
 const appVersion = computed(() => settingsOpen.value ? uni.getAppBaseInfo?.()?.appVersion : undefined);
 const materialsView = ref<InstanceType<typeof RemitMaterials>>();
-const payoutDraftsOpen = ref(false);
-const payoutDraftsView = ref<InstanceType<typeof RemitPayoutDrafts>>();
 const materialTarget = ref<string>();
 const orderDetail = ref(false);
 const returnOrder = ref<string>();
@@ -506,7 +494,7 @@ let announcementRequest = 0;
 
 const subPageOpen = computed(() =>
   inboxOpen.value || chatOpen.value || helpOpen.value || couponsOpen.value || ordersOpen.value || noticeTicket.value ||
-  kycOpen.value || materialTarget.value || payoutDraftsOpen.value || settingsOpen.value
+  kycOpen.value || materialTarget.value || settingsOpen.value
   || Boolean(confirmation.value || payoutSelection.value || paymentEditor.value || declarationEditor.value),
 );
 const onHome = computed(() => Boolean(member.value) && !subPageOpen.value && !profileOpen.value);
@@ -519,7 +507,7 @@ const showTabs = computed(() => Boolean(member.value) && (!subPageOpen.value || 
 const showBack = computed(() => (subPageOpen.value && !onOrderTab.value) || (!member.value && !busy.value));
 const usesFigmaSurface = computed(() => Boolean(
   !chatOpen.value && (paymentEditor.value || declarationEditor.value || payoutSelection.value || confirmation.value || kycOpen.value
-    || payoutDraftsOpen.value || (ordersOpen.value && orderView.value?.usesFigmaSurface)),
+    || (ordersOpen.value && orderView.value?.usesFigmaSurface)),
 ));
 const usesReferenceSurface = computed(() => {
   if (usesFigmaSurface.value || chatOpen.value) return false;
@@ -538,7 +526,6 @@ const activeTab = computed<SessionTab>(() => ordersOpen.value ? 'orders' : profi
 const pageTitle = computed(() => {
   if (paymentEditor.value) return '付款方式';
   if (declarationEditor.value) return '补充汇款信息';
-  if (payoutDraftsOpen.value) return payoutDraftsView.value?.pageTitle ?? '本人收款资料';
   if (payoutSelection.value) return '人民币到账方式';
   if (confirmation.value) {
     return '确认并付款';
@@ -566,12 +553,6 @@ const { live, messages, refresh, refreshView, send, sending, status, unread } = 
 );
 
 const accountLinks = computed(() => [
-  {
-    label: '本人收款资料',
-    description: '管理待核验的银行卡和微信资料',
-    icon: '/static/remit/bank-card.svg',
-    open: () => { payoutDraftsOpen.value = true; },
-  },
   {
     label: '我的优惠券',
     description: '领取优惠或兑换优惠码',
@@ -633,8 +614,6 @@ function back() {
     paymentEditor.value = undefined;
     declarationEditor.value = undefined;
     error.value = '';
-  } else if (payoutDraftsOpen.value) {
-    if (!payoutDraftsView.value?.back()) payoutDraftsOpen.value = false;
   } else if (payoutSelection.value) {
     payoutSelection.value = undefined;
     error.value = '';
@@ -907,7 +886,6 @@ function clearSession() {
   accountSummary.value = undefined;
   accountSummaryLoading.value = false;
   settingsOpen.value = false;
-  payoutDraftsOpen.value = false;
   materialTarget.value = undefined;
   orderDetail.value = false;
   returnOrder.value = undefined;
@@ -1389,13 +1367,6 @@ onMounted(() => {
   background: #f8f7ff;
 }
 .payout-selection > .footer { padding-bottom: max(72rpx, env(safe-area-inset-bottom)); }
-.payout-management {
-  margin-top: 20rpx;
-  border-style: dashed;
-  border-color: #bdb4ff;
-  background: transparent;
-  color: var(--remit-accent);
-}
 .payout-unavailable { opacity: .65; }
 .payout-selection-icon {
   display: grid;
