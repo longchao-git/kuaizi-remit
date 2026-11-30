@@ -47,7 +47,7 @@
         <text>汇款用途 {{ transferPurposes.find(item => item.value === declaration.purpose)?.label }}</text>
         <text v-if="declaration.explanation">{{ declaration.explanation }}</text>
         <text v-if="quote.payment_notice">{{ quote.payment_notice }}</text>
-        <text v-if="quote.simulated">本地模拟订单，不会扣款。</text>
+        <text v-if="quote.simulated">模拟订单，不会扣款。</text>
         <text v-if="quote.expires_at">
           报价有效至 {{ formatRemitTimestamp(quote.expires_at * 1000, 'time') }}
         </text>

@@ -4,6 +4,7 @@ namespace App\Repository\Remittance;
 
 use App\Model\Remittance\RemittanceQuoteRecord;
 use App\Repository\AbstractRepository;
+use App\Service\Remittance\RemittanceChannels;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 
@@ -28,7 +29,9 @@ final class RemittanceQuoteRecordRepository extends AbstractRepository
 
     public function page(int $page, ?string $reference, ?int $memberId): LengthAwarePaginator
     {
-        $query = $this->query()->orderByDesc('id');
+        $query = $this->query()
+            ->where(fn ($scope) => $scope->whereNull('channel_scope')->orWhere('channel_scope', '!=', RemittanceChannels::TEST_SMS))
+            ->orderByDesc('id');
         if ($reference !== null) {
             $query->where('reference', strtolower($reference));
         }

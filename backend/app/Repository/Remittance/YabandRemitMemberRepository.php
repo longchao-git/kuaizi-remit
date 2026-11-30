@@ -4,6 +4,7 @@ namespace App\Repository\Remittance;
 
 use App\Model\Remittance\YabandRemitMember;
 use App\Repository\AbstractRepository;
+use App\Service\Remittance\RemittanceChannels;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
@@ -46,6 +47,7 @@ final class YabandRemitMemberRepository extends AbstractRepository
     private function reminderCandidates(): Builder
     {
         return $this->query()->whereNotNull('uid')
+            ->where(fn ($query) => $query->whereNull('channel_scope')->orWhere('channel_scope', '!=', RemittanceChannels::TEST_SMS))
             ->where('statuses->kyc_status_code', '5004')
             ->where('statuses->remit_status_code', '4001')
             ->where('statuses->user_status_code', '1001')

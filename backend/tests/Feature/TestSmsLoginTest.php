@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Model\System\User;
+use App\Service\Remittance\RemittanceChannels;
 use App\Service\Sms\SmsChannel;
 use App\Service\System\MemberSessionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -153,6 +155,90 @@ final class TestSmsLoginTest extends TestCase
         $this->postJson('/app/auth/sms-login', ['mobile' => self::MOBILE, 'code' => '123456'])
             ->assertJsonPath('code', 1001);
         $this->assertDatabaseCount('users', 0);
+    }
+
+    public function test_enabled_test_account_runs_kyc_quote_checkout_and_statuses_without_external_requests(): void
+    {
+        config(['remit.test_sms_login.simulation_enabled' => true, 'remit.local_rate_ten_thousandths' => '', 'broadcasting.default' => 'log']);
+        $this->withToken($this->login());
+        $this->getJson('/app/auth/current')->assertJsonPath('data.simulation_mode', true);
+        $this->getJson('/app/kyc/status')->assertJsonPath('data.simulated', true)->assertJsonPath('data.registered', false);
+        $this->postJson('/api/app/kyc/idv')->assertOk()->assertJsonPath('data.simulated', true)->assertJsonMissingPath('data.url');
+        $this->postJson('/app/kyc/profile', [
+            'first_name' => 'Demo', 'last_name' => 'Test', 'nationality' => 'ES', 'id_type' => 'passport', 'id_number' => 'TEST-ONLY',
+            'expiry_date' => now()->addYear()->toDateString(), 'birthday' => '1990-01-01', 'gender' => 'F',
+            'address' => ['country' => 'ES', 'address_line1' => 'Demo Street', 'city' => 'Demo', 'post_code' => '00000'],
+        ])->assertOk()->assertJsonPath('data.simulated', true)->assertJsonPath('data.kyc_passed', true);
+        $account = $this->getJson('/app/remittance/payout-accounts?payout_method=bank')->assertOk()->json('data.0.reference');
+        $this->getJson('/api/app/remittance/payout-accounts?payout_method=wechat')->assertOk()
+            ->assertJsonPath('data.0.label', '模拟本人微信 · 0000');
+        $this->postJson('/app/remittance/quotes', ['principal_minor' => 10_000, 'payment_method' => 'applePay', 'payout_method' => 'wechat'])
+            ->assertOk()->assertJsonPath('data.simulated', true)->assertJsonPath('data.total_payable_minor', 10_379);
+        $quote = $this->postJson('/app/remittance/quotes', ['principal_minor' => 10_000, 'payment_method' => 'card', 'payout_method' => 'bank'])
+            ->assertOk()->assertJsonPath('data.simulated', true)->assertJsonPath('data.can_submit', true)->json('data.record_no');
+        $reference = $this->postJson('/api/app/remittance/orders', [
+            'quote_reference' => $quote, 'payout_account' => $account, 'declaration' => ['source_of_funds' => '01', 'purpose' => '01'],
+        ])->assertOk()->assertJsonPath('data.payment_url', null)->json('data.reference');
+        $member = User::query()->sole();
+        $this->assertDatabaseHas('remittance_orders', ['reference' => $reference, 'channel_scope' => RemittanceChannels::TEST_SMS, 'payment_url' => null]);
+        $this->assertDatabaseHas('yaband_remit_members', ['member_id' => $member->id, 'channel_scope' => RemittanceChannels::TEST_SMS]);
+
+        $path = '/app/remittance/orders/'.$reference;
+        $this->postJson($path.'/refresh')->assertOk()->assertJsonPath('data.income_code', '02')->assertJsonPath('data.can_simulate', true);
+        $this->postJson($path.'/refresh', ['simulation_step' => 'review'])->assertJsonPath('data.status_label', '付款审核中');
+        $this->postJson($path.'/refresh', ['simulation_step' => 'paid'])->assertJsonPath('data.status_label', '已付款，汇款处理中');
+        $task = $this->postJson($path.'/refresh', ['simulation_step' => 'materials'])->assertOk()->json('data.material_reference');
+        $this->assertIsString($task);
+        $this->postJson($path.'/refresh', ['simulation_step' => 'materials'])->assertJsonPath('data.material_reference', $task);
+        $this->assertDatabaseCount('yaband_material_requests', 1);
+        $this->postJson('/api/app/remittance/materials/'.$task, ['reply' => '模拟补件验证'])->assertOk()->assertJsonPath('data.status', '6002');
+        $this->getJson($path)->assertJsonPath('data.material_reference', null)->assertJsonPath('data.payment_url', null);
+        $this->postJson($path.'/refresh', ['simulation_step' => 'delivered'])->assertJsonPath('data.status_label', '已下发');
+        $this->getJson('/app/remittance/orders/summary')->assertJsonPath('data.simulated', true)->assertJsonPath('data.remaining_limit_minor', 490_000);
+        $this->travel(61)->seconds();
+        $this->postJson($path.'/refresh', ['simulation_step' => 'refunding'])->assertJsonPath('data.status_label', '退款处理中');
+        $this->postJson($path.'/refresh', ['simulation_step' => 'refunded'])->assertJsonPath('data.status_label', '已退款');
+        $this->getJson('/app/remittance/orders?status=refund')->assertJsonPath('data.list.0.simulated', true);
+        config(['yaband_remit.environment' => 'production']);
+        $this->postJson($path.'/refresh', ['simulation_step' => 'paid'])->assertForbidden();
+        $this->getJson($path)->assertJsonPath('data.status_label', '已退款');
+        $this->getJson('/app/auth/current')->assertJsonMissingPath('data.simulation_mode');
+        Http::assertNothingSent();
+    }
+
+    public function test_simulation_cannot_use_real_records_or_close_the_dedicated_member(): void
+    {
+        config(['remit.test_sms_login.simulation_enabled' => true]);
+        $this->withToken($this->login());
+        $member = User::query()->sole();
+        $reference = (string) Str::uuid();
+        $task = (string) Str::uuid();
+        DB::table('remittance_orders')->insert([
+            'reference' => $reference, 'provider_trade_id' => 'external-trade', 'member_id' => $member->id,
+            'channel_scope' => app(RemittanceChannels::class)->yabandScope(), 'white_label' => true, 'principal_minor' => 10_000,
+            'income_code' => '03', 'outgoing_code' => '01', 'refund_code' => '00', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('yaband_material_requests')->insert([
+            'reference' => $task, 'member_id' => $member->id, 'order_reference' => $reference, 'question_id' => 'external-question',
+            'instruction' => '旧渠道任务', 'deadline_at' => now()->addDay(),
+        ]);
+        $this->getJson('/app/remittance/orders')->assertJsonPath('data.total', 0);
+        $this->getJson('/app/remittance/orders/'.$reference)->assertNotFound();
+        $this->postJson('/app/remittance/orders/'.$reference.'/refresh')->assertNotFound();
+        $this->postJson('/api/app/remittance/orders/'.$reference.'/refresh', ['simulation_step' => 'delivered'])->assertNotFound();
+        $this->getJson('/app/remittance/materials/'.$task)->assertNotFound();
+        $this->postJson('/api/app/remittance/materials/'.$task, ['reply' => '不能发送'])->assertNotFound();
+        $this->postJson('/app/account/closure', ['confirm' => true])->assertOk()
+            ->assertJsonPath('data.execution_status', 'completed')->assertJsonPath('data.simulated', true);
+        $this->assertNull($member->fresh()->member_closed_at);
+        $this->assertDatabaseCount('member_closure_requests', 0);
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/app/auth/current')->assertUnauthorized();
+        $ordinary = User::factory()->create();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($ordinary->createToken('member')->plainTextToken)
+            ->postJson('/app/remittance/orders/'.$reference.'/refresh', ['simulation_step' => 'delivered'])->assertForbidden();
+        Http::assertNothingSent();
     }
 
     private function issue(): void

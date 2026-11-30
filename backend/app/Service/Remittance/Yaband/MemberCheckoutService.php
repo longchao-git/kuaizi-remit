@@ -39,7 +39,7 @@ final class MemberCheckoutService
     public function accounts(User $member, string $payoutMethod): Result
     {
         try {
-            $terms = $this->channels->checkoutTerms($this->channels->activeScope());
+            $terms = $this->channels->checkoutTerms($this->channels->memberScope($member));
             if ($terms === null) {
                 return Result::fail('本人收款账户核验尚未开通', 503);
             }
@@ -66,7 +66,7 @@ final class MemberCheckoutService
         }
         try {
             $scope = $this->channels->storedScope($quote->channel_scope);
-            if ($scope !== $this->channels->activeScope()) {
+            if ($scope !== $this->channels->memberScope($member)) {
                 return Result::fail('报价所属渠道已切换，请重新报价', 409);
             }
             $terms = $this->channels->checkoutTerms($scope);
@@ -163,7 +163,8 @@ final class MemberCheckoutService
             if (! $this->paymentMatches($result, $order, $link->uid)) {
                 return Result::fail('雅本支付响应与本地订单不匹配，请查询处理结果', 502);
             }
-            if (! is_string($url) || strlen($url) > 2048 || ! filter_var($url, FILTER_VALIDATE_URL)
+            if (RemittanceChannels::isSimulated($scope)
+                || ! is_string($url) || strlen($url) > 2048 || ! filter_var($url, FILTER_VALIDATE_URL)
                 || parse_url($url, PHP_URL_SCHEME) !== 'https' || parse_url($url, PHP_URL_USER) !== null) {
                 $url = null;
             }
@@ -253,7 +254,8 @@ final class MemberCheckoutService
     /** 只有当前可付款状态才返回已保存的付款链接。 */
     private function success(RemittanceOrder $order): Result
     {
-        $payable = in_array($order->income_code, ['02', '03'], true) && $order->refund_code === '00';
+        $payable = ! RemittanceChannels::isSimulated($this->channels->storedScope($order->channel_scope))
+            && in_array($order->income_code, ['02', '03'], true) && $order->refund_code === '00';
 
         return Result::success(['reference' => $order->reference, 'payment_url' => $payable ? $order->payment_url : null]);
     }

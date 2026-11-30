@@ -30,21 +30,21 @@ final class MemberKycService
 
     public function status(User $member): Result
     {
-        return $this->withMemberLock((int) $member->getKey(), function (string $scope, RemittanceChannel $channel) use ($member): Result {
+        return $this->withMemberLock($member, function (string $scope, RemittanceChannel $channel) use ($member): Result {
             $link = $this->members->findFor((int) $member->getKey());
             if ($link !== null && $this->channels->storedScope($link->channel_scope) !== $scope) {
                 return Result::fail('当前渠道与原身份绑定不一致', 409);
             }
             if ($link?->uid === null) {
                 return Result::success(['registered' => false, 'server_date' => now()->toDateString(),
-                    ...($scope === RemittanceChannels::LOCAL ? ['simulated' => true] : [])]);
+                    ...(RemittanceChannels::isSimulated($scope) ? ['simulated' => true] : [])]);
             }
 
             $status = $channel->queryKyc((string) Str::uuid(), $link->uid);
             $this->syncState($link, $status);
 
             return Result::success(['registered' => true, 'server_date' => now()->toDateString(), ...$status,
-                ...($scope === RemittanceChannels::LOCAL ? ['simulated' => true] : [])]);
+                ...(RemittanceChannels::isSimulated($scope) ? ['simulated' => true] : [])]);
         });
     }
 
@@ -72,8 +72,8 @@ final class MemberKycService
     /** 已进入注销的账号不再开启或创建上游身份会话。 */
     public function start(User $member): Result
     {
-        return $this->withMemberLock((int) $member->getKey(), function (string $scope, RemittanceChannel $channel) use ($member): Result {
-            $local = $scope === RemittanceChannels::LOCAL;
+        return $this->withMemberLock($member, function (string $scope, RemittanceChannel $channel) use ($member): Result {
+            $local = RemittanceChannels::isSimulated($scope);
             $prefix = $local ? 'sim' : config('yaband_remit.external_uid_prefix');
             $redirect = $local ? '' : config('yaband_remit.kyc_redirect_url');
             $notify = $local ? '' : config('yaband_remit.kyc_notify_url');
@@ -118,8 +118,8 @@ final class MemberKycService
     /** 会员锁内重新核对注销状态及IDV资格，再提交资料。 */
     public function submitProfile(User $member, array $profile): Result
     {
-        return $this->withMemberLock((int) $member->getKey(), function (string $scope, RemittanceChannel $channel) use ($member, $profile): Result {
-            $local = $scope === RemittanceChannels::LOCAL;
+        return $this->withMemberLock($member, function (string $scope, RemittanceChannel $channel) use ($member, $profile): Result {
+            $local = RemittanceChannels::isSimulated($scope);
             $notify = $local ? '' : config('yaband_remit.kyc_notify_url');
             if (! $local && ! $this->validUrl($notify)) {
                 return Result::fail('认证资料提交暂未开放', 503);
@@ -182,16 +182,17 @@ final class MemberKycService
             && ($status['idv_status_code'] ?? null) === '2002';
     }
 
-    private function withMemberLock(int $member, callable $action): Result
+    private function withMemberLock(User|int $member, callable $action): Result
     {
         try {
-            $scope = $this->channels->activeScope();
+            $scope = $member instanceof User ? $this->channels->memberScope($member) : $this->channels->activeScope();
             $channel = $this->channels->resolve($scope);
         } catch (YabandException) {
             return Result::fail('身份验证暂未开放', 503);
         }
+        $id = $member instanceof User ? (int) $member->getKey() : $member;
         try {
-            return Cache::lock('yaband-remit:kyc:'.$member, 75)->block(3, fn () => $action($scope, $channel));
+            return Cache::lock('yaband-remit:kyc:'.$id, 75)->block(3, fn () => $action($scope, $channel));
         } catch (LockTimeoutException) {
             return Result::fail('身份验证请求正在处理，请稍后再试', 409);
         } catch (YabandException $error) {

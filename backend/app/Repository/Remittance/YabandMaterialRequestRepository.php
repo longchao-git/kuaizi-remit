@@ -4,7 +4,9 @@ namespace App\Repository\Remittance;
 
 use App\Model\Remittance\YabandMaterialRequest;
 use App\Repository\AbstractRepository;
+use App\Service\Remittance\RemittanceChannels;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
 /** @extends AbstractRepository<YabandMaterialRequest> */
@@ -17,7 +19,8 @@ final class YabandMaterialRequestRepository extends AbstractRepository
 
     public function page(int $page, ?int $member, array $filters = []): LengthAwarePaginator
     {
-        return $this->query()->when($member !== null, fn ($query) => $query->where('member_id', $member))
+        return $this->inSimulationScope($filters['simulation_scope'] ?? null)
+            ->when($member !== null, fn ($query) => $query->where('member_id', $member))
             ->when(isset($filters['member_id']), fn ($query) => $query->where('member_id', $filters['member_id']))
             ->when(isset($filters['question_id']), fn ($query) => $query->where('question_id', $filters['question_id']))
             ->when(isset($filters['status']), function ($query) use ($filters): void {
@@ -36,12 +39,21 @@ final class YabandMaterialRequestRepository extends AbstractRepository
 
     public function findForStaff(string $reference): ?YabandMaterialRequest
     {
-        return $this->query()->find($reference);
+        return $this->inSimulationScope(null)->find($reference);
     }
 
-    public function find(string $reference, int $member): ?YabandMaterialRequest
+    public function find(string $reference, int $member, ?string $simulationScope = null): ?YabandMaterialRequest
     {
-        return $this->query()->where('member_id', $member)->find($reference);
+        return $this->inSimulationScope($simulationScope)->where('member_id', $member)->find($reference);
+    }
+
+    /** 固定码模拟补件与运营补件分别读取。 */
+    private function inSimulationScope(?string $scope): Builder
+    {
+        $query = $this->query();
+
+        return $scope === RemittanceChannels::TEST_SMS ? $query->where('channel_scope', $scope)
+            : $query->where(fn ($filter) => $filter->whereNull('channel_scope')->orWhere('channel_scope', '!=', RemittanceChannels::TEST_SMS));
     }
 
     /** 仅查同一会员、订单和渠道下未到期的待提交任务。 */

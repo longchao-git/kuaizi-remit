@@ -4,6 +4,7 @@
       <view class="body order-list remit-scroll-body" :class="{ 'figma-order-page': usesFigmaSurface }">
         <text v-if="error" class="description offer" role="alert">{{ error }}</text>
         <view v-if="detail" class="order-detail" :class="{ 'standard-detail': standardDetail }">
+          <text v-if="detail.simulated" class="description">测试订单 · 不会扣款</text>
           <template v-if="orderStage === 'payment-review'">
             <view class="order-summary progress-hero">
               <view class="order-stage-symbol" aria-hidden="true">
@@ -147,6 +148,9 @@
           <view v-if="!readOnly && detail.material_reference" class="order-actions">
             <button class="primary" :disabled="busy" @tap="$emit('material', detail.material_reference)">补充资料</button>
           </view>
+          <button v-if="!readOnly && detail.can_simulate" class="secondary" :disabled="busy" @tap="simulateOrder">
+            选择模拟状态
+          </button>
         </view>
       </view>
     </RemitRefreshScroll>
@@ -215,6 +219,7 @@ interface Order {
   principal_minor: number;
   status_label: string;
   simulated?: boolean;
+  can_simulate?: boolean;
   provider_checked_at: string | null;
   created_at: string;
   quote?: {
@@ -267,6 +272,14 @@ const props = withDefaults(defineProps<{
 }>(), { pageVisible: true });
 const path = 'app/remittance/orders';
 const options = { handleUnauthorized: false };
+const simulationSteps = [
+  { label: '付款核验中', value: 'review' },
+  { label: '汇款处理中', value: 'paid' },
+  { label: '汇款结果', value: 'delivered' },
+  { label: '需要补充资料', value: 'materials' },
+  { label: '退款处理中', value: 'refunding' },
+  { label: '退款完成', value: 'refunded' },
+] as const;
 const filters = [
   { value: 'all', label: '全部' },
   { value: 'processing', label: '处理中' },
@@ -464,6 +477,24 @@ function continuePayment() {
       if (!opened) paymentWindow.close();
     }
     // #endif
+  });
+}
+
+function simulateOrder() {
+  const order = detail.value;
+  if (!order?.can_simulate || props.readOnly || busy.value) return;
+  uni.showActionSheet({
+    itemList: simulationSteps.map(step => step.label),
+    success: ({ tapIndex }) => {
+      const step = simulationSteps[tapIndex];
+      if (!step || detail.value?.reference !== order.reference) return;
+      void run(async () => {
+        const next = await request.post<Order>(`${path}/${order.reference}/refresh`, { simulation_step: step.value }, options);
+        if (!active || detail.value?.reference !== order.reference) return;
+        detail.value = next;
+        showSentResult.value = step.value === 'delivered';
+      });
+    },
   });
 }
 

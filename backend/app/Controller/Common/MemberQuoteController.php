@@ -21,7 +21,7 @@ final class MemberQuoteController extends AbstractController
             'simulate_first_order' => ['prohibited'],
             'coupon_id' => ['nullable', 'integer:strict', 'min:1'],
         ]);
-        $result = $quotes->estimate($input, (int) $request->user()->getKey());
+        $result = $quotes->estimate($input, $request->user());
 
         return $result->isSuccess()
             ? $this->success($result->getData(), $result->getMsg())

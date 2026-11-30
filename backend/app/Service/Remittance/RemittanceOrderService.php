@@ -10,8 +10,10 @@ use App\Repository\Remittance\RemittanceOrderRepository;
 use App\Repository\Remittance\YabandMaterialRequestRepository;
 use App\Repository\Remittance\YabandRemitMemberRepository;
 use App\Service\Notification\MemberNotificationService;
+use App\Service\Remittance\Yaband\MemberMaterialReminder;
 use App\Service\Remittance\Yaband\YabandException;
 use App\Service\Remittance\Yaband\YabandFailureMessage;
+use App\Service\System\TestSmsLogin;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Container\Attributes\Singleton;
@@ -32,6 +34,8 @@ final class RemittanceOrderService
         private RemittanceCouponRepository $coupons,
         private YabandRemitMemberRepository $members,
         private YabandMaterialRequestRepository $materials,
+        private MemberMaterialReminder $materialReminder,
+        private TestSmsLogin $testLogin,
     ) {}
 
     /** 返回保存的订单。App 始终带当前会员编号作为归属条件。 */
@@ -48,20 +52,24 @@ final class RemittanceOrderService
     }
 
     /** 按西班牙本地自然月统计本人下单后已下发的本金，渠道额度尚无可展示数据。 */
-    public function memberSummary(int $member): array
+    public function memberSummary(int $member, ?string $simulationScope = null): array
     {
         $month = CarbonImmutable::now('Europe/Madrid')->startOfMonth();
+        $sent = $this->orders->memberSentPrincipal($member, $month->utc(), $month->addMonth()->utc(), $simulationScope);
+        if ($simulationScope === RemittanceChannels::TEST_SMS) {
+            return ['monthly_sent_principal_minor' => $sent, 'remaining_limit_minor' => max(0, 500_000 - $sent), 'simulated' => true];
+        }
 
         return [
-            'monthly_sent_principal_minor' => $this->orders->memberSentPrincipal($member, $month->utc(), $month->addMonth()->utc()),
+            'monthly_sent_principal_minor' => $sent,
             'remaining_limit_minor' => null,
         ];
     }
 
     /** 读取本人订单、可用付款信息和最早到期的待提交补件。 */
-    public function details(string $reference, int $member): Result
+    public function details(string $reference, int $member, ?string $simulationScope = null): Result
     {
-        $order = $this->orders->find($reference, $member);
+        $order = $this->memberOrder($reference, $member, $simulationScope);
         if ($order === null) {
             return Result::fail('订单不存在', 404);
         }
@@ -73,15 +81,29 @@ final class RemittanceOrderService
     }
 
     /** 先校验会员归属再访问上游，刷新后重新生成会员视图，不能返回员工字段。 */
-    public function refreshForMember(string $reference, int $member): Result
+    public function refreshForMember(string $reference, int $member, ?string $simulationScope = null, ?string $step = null): Result
     {
         $reference = strtolower($reference);
-        if ($this->orders->find($reference, $member) === null) {
+        if ($this->memberOrder($reference, $member, $simulationScope) === null) {
             return Result::fail('订单不存在', 404);
         }
-        $result = $this->refresh($reference);
+        if ($simulationScope === RemittanceChannels::TEST_SMS) {
+            // 自动查询和下拉只读状态，模拟资金进度由测试用户主动选择。
+            $result = $step === null ? Result::success() : $this->refreshOrder($reference, simulationMember: $member, step: $step);
+        } else {
+            $result = $this->refresh($reference);
+        }
 
-        return $result->isFail() ? $result : $this->details($reference, $member);
+        return $result->isFail() ? $result : $this->details($reference, $member, $simulationScope);
+    }
+
+    /** 固定码模拟订单和普通订单分别按所属会员及渠道读取。 */
+    private function memberOrder(string $reference, int $member, ?string $simulationScope): ?RemittanceOrder
+    {
+        $order = $this->orders->find($reference, $member);
+        $isTestOrder = $order?->channel_scope === RemittanceChannels::TEST_SMS;
+
+        return $isTestOrder === ($simulationScope === RemittanceChannels::TEST_SMS) ? $order : null;
     }
 
     /** 员工按订单查看持久化的快照，不返回用户付款链接。 */
@@ -89,7 +111,8 @@ final class RemittanceOrderService
     {
         $order = $this->orders->find(strtolower($reference), null);
 
-        return $order === null ? Result::fail('订单不存在', 404) : Result::success($this->format($order, staff: true));
+        return $order === null || $order->channel_scope === RemittanceChannels::TEST_SMS
+            ? Result::fail('订单不存在', 404) : Result::success($this->format($order, staff: true));
     }
 
     /** 先按本地绑定核对通知标识，资金状态以主动查询结果为准。 */
@@ -120,7 +143,7 @@ final class RemittanceOrderService
     }
 
     /** 复用单订单锁，先记录尝试，再校验上游结果并同步资金状态。 */
-    private function refreshOrder(string $reference, ?DateTimeInterface $before = null): ?Result
+    private function refreshOrder(string $reference, ?DateTimeInterface $before = null, ?int $simulationMember = null, ?string $step = null): ?Result
     {
         $reference = strtolower($reference);
         $lock = Cache::lock('remittance-order:'.$reference, 40);
@@ -133,6 +156,13 @@ final class RemittanceOrderService
             if ($order === null) {
                 return Result::fail('订单不存在', 404);
             }
+            if ($order->channel_scope === RemittanceChannels::TEST_SMS) {
+                if ($step === null || $order->member_id !== $simulationMember) {
+                    return Result::fail('订单不存在', 404);
+                }
+            } elseif ($simulationMember !== null) {
+                return Result::fail('订单不存在', 404);
+            }
             if ($before !== null && ! $this->orders->isSyncDue($order, $before)) {
                 return null;
             }
@@ -142,7 +172,7 @@ final class RemittanceOrderService
 
             $this->orders->markSyncAttempt($order);
             $scope = $this->channels->storedScope($order->channel_scope);
-            $channel = $this->channels->resolve($scope);
+            $channel = $this->channels->resolve($scope, $step);
             $reply = $channel->queryTransaction((string) Str::uuid(), $order->provider_trade_id, $order->white_label);
             $transaction = $reply['transaction_info'] ?? null;
             if (! is_array($transaction) || ($transaction['order_id'] ?? null) !== $order->reference
@@ -171,7 +201,7 @@ final class RemittanceOrderService
             if ($this->contradictsVerifiedState($order, $income, $outgoing, $refund)) {
                 return Result::fail('查询结果与已确认的资金进度冲突，需人工核对', 409);
             }
-            $this->saveState($order, $income, $outgoing, $refund);
+            $this->saveState($order, $income, $outgoing, $refund, $step === 'materials');
 
             return Result::success($this->format($order, true));
         } catch (YabandException $error) {
@@ -212,7 +242,7 @@ final class RemittanceOrderService
     }
 
     /** 同一事务同步订单及券，仅对核实后的关键状态变化发送一次消息。 */
-    private function saveState(RemittanceOrder $order, string $income, string $outgoing, string $refund): void
+    private function saveState(RemittanceOrder $order, string $income, string $outgoing, string $refund, bool $simulateMaterials = false): void
     {
         $title = match (true) {
             $refund === '04' && $order->refund_code !== '04' => '汇款订单已退款',
@@ -220,10 +250,20 @@ final class RemittanceOrderService
             $income === '00' && $order->income_code !== '00' && $refund === '00' => '已确认收到汇款付款',
             default => null,
         };
-        $this->database->transaction(function () use ($order, $income, $outgoing, $refund, $title): void {
+        $this->database->transaction(function () use ($order, $income, $outgoing, $refund, $title, $simulateMaterials): void {
             $this->coupons->lockMember((int) $order->member_id);
             $this->orders->saveProviderState($order, $income, $outgoing, $refund);
             $this->coupons->syncOrder($order->reference, $income, $refund);
+            if ($simulateMaterials) {
+                $task = $this->materials->register('simulation-'.$order->reference, [
+                    'member_id' => (int) $order->member_id, 'order_reference' => $order->reference,
+                    'channel_scope' => RemittanceChannels::TEST_SMS, 'deadline_at' => now()->addDay(),
+                    'instruction' => '模拟补件。请使用演示说明或测试文件。',
+                ]);
+                if ($task->wasRecentlyCreated) {
+                    $this->materialReminder->send($task, RemittanceChannels::TEST_SMS);
+                }
+            }
             if ($title !== null) {
                 $notice = $this->notices->send((int) $order->member_id, null, [
                     'request_id' => (string) Str::uuid(), 'title' => $title,
@@ -235,7 +275,7 @@ final class RemittanceOrderService
                 }
             }
         });
-        if ($title !== null) {
+        if ($title !== null || $simulateMaterials) {
             $this->notices->refreshInbox((int) $order->member_id);
         }
     }
@@ -243,9 +283,10 @@ final class RemittanceOrderService
     /** 按会员及员工视图返回业务字段，付款链接仅供本人在有效期内使用。 */
     private function format(RemittanceOrder $order, bool $staff = false, bool $paymentDetails = false): array
     {
+        $simulated = RemittanceChannels::isSimulated($order->channel_scope ?? '');
         $result = [
             'reference' => $order->reference,
-            ...($order->channel_scope === RemittanceChannels::LOCAL ? ['simulated' => true] : []),
+            ...($simulated ? ['simulated' => true] : []),
             'can_refresh' => is_string($order->provider_trade_id) && $order->provider_trade_id !== '',
             'declaration' => $order->declaration,
             'principal_minor' => (int) $order->principal_minor,
@@ -258,13 +299,16 @@ final class RemittanceOrderService
             'payment_method' => $order->quote_snapshot['payment_method'] ?? null,
             'payout_method' => $order->quote_snapshot['payout_method'] ?? null,
         ];
+        if ($paymentDetails && $order->channel_scope === RemittanceChannels::TEST_SMS) {
+            $result['can_simulate'] = $this->testLogin->simulationEnabled();
+        }
         if ($order->quote_snapshot !== null) {
             $result['quote'] = array_intersect_key($order->quote_snapshot, array_flip([
                 'payout_minor', 'rate_ten_thousandths', 'base_fee_minor', 'discount_minor',
                 'channel_fee_minor', 'total_payable_minor', 'eta',
             ]));
             if ($paymentDetails) {
-                $result['payment_url'] = in_array($order->income_code, ['02', '03'], true)
+                $result['payment_url'] = ! $simulated && in_array($order->income_code, ['02', '03'], true)
                     && $order->refund_code === '00' && ($order->quote_snapshot['expires_at'] ?? 0) > now()->timestamp
                     ? $order->payment_url : null;
             }

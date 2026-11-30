@@ -4,6 +4,7 @@ namespace App\Repository\Remittance;
 
 use App\Model\Remittance\RemittanceOrder;
 use App\Repository\AbstractRepository;
+use App\Service\Remittance\RemittanceChannels;
 use DateTimeInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -45,11 +46,17 @@ final class RemittanceOrderRepository extends AbstractRepository
     }
 
     /** 汇总指定下单期间已下发的本人订单本金，不计模拟或已发生退款的订单。 */
-    public function memberSentPrincipal(int $member, DateTimeInterface $from, DateTimeInterface $until): int
+    public function memberSentPrincipal(int $member, DateTimeInterface $from, DateTimeInterface $until, ?string $simulationScope = null): int
     {
-        return (int) $this->query()->where('member_id', $member)
+        $query = $this->query()->where('member_id', $member);
+        if ($simulationScope !== null) {
+            $query->where('channel_scope', $simulationScope);
+        } else {
+            $query->where(fn ($scope) => $scope->whereNull('channel_scope')->orWhereNotIn('channel_scope', [RemittanceChannels::LOCAL, RemittanceChannels::TEST_SMS]));
+        }
+
+        return (int) $query
             ->where('created_at', '>=', $from)->where('created_at', '<', $until)
-            ->where(fn ($query) => $query->whereNull('channel_scope')->orWhere('channel_scope', '!=', 'local'))
             ->whereRaw(self::STAFF_STATES['paid_out'])->sum('principal_minor');
     }
 
@@ -68,7 +75,10 @@ final class RemittanceOrderRepository extends AbstractRepository
         $payment = $filters['payment_method'] ?? null;
         $payout = $filters['payout_method'] ?? null;
 
-        return $this->query()
+        $simulationScope = $filters['simulation_scope'] ?? null;
+        $query = $simulationScope === null ? $this->withoutFixedCodeSimulation() : $this->query()->where('channel_scope', $simulationScope);
+
+        return $query
             ->when($member !== null, fn ($query) => $query->where('member_id', $member))
             ->when($reference !== null, fn ($query) => $query->where('reference', $reference))
             ->when($payment !== null, fn ($query) => $query->where('quote_snapshot->payment_method', $payment))
@@ -142,7 +152,7 @@ final class RemittanceOrderRepository extends AbstractRepository
 
     private function syncDueQuery(DateTimeInterface $before): Builder
     {
-        return $this->unsettled($this->query())->whereNotNull('provider_trade_id')->where('provider_trade_id', '!=', '')
+        return $this->unsettled($this->withoutFixedCodeSimulation())->whereNotNull('provider_trade_id')->where('provider_trade_id', '!=', '')
             ->where('created_at', '<=', $before)
             ->where(fn ($query) => $query->whereNull('provider_sync_attempted_at')->orWhere('provider_sync_attempted_at', '<=', $before))
             ->where(fn ($query) => $query->whereNull('provider_checked_at')->orWhere('provider_checked_at', '<=', $before));
@@ -172,7 +182,7 @@ final class RemittanceOrderRepository extends AbstractRepository
         }
         $dayExpression = str_repeat('WHEN created_at < ? THEN ? ', count($days));
 
-        return $this->query()->toBase()
+        return $this->withoutFixedCodeSimulation()->toBase()
             ->where('created_at', '>=', $days[array_key_first($days)][0])
             ->where('created_at', '<', $days[array_key_last($days)][1])
             ->selectRaw("CASE {$dayExpression}END AS report_date, COUNT(*) AS order_count,
@@ -188,7 +198,7 @@ final class RemittanceOrderRepository extends AbstractRepository
 
     public function dashboardRecent(DateTimeInterface $start, DateTimeInterface $end): Collection
     {
-        return $this->query()->where('created_at', '>=', $start)->where('created_at', '<', $end)
+        return $this->withoutFixedCodeSimulation()->where('created_at', '>=', $start)->where('created_at', '<', $end)
             ->orderByDesc('created_at')->orderByDesc('id')->limit(10)->get();
     }
 
@@ -196,11 +206,17 @@ final class RemittanceOrderRepository extends AbstractRepository
     {
         $orders = new Collection;
         foreach (array_chunk($references, 500) as $chunk) {
-            $orders = $orders->union($this->query()->whereIn('reference', $chunk)
+            $orders = $orders->union($this->withoutFixedCodeSimulation()->whereIn('reference', $chunk)
                 ->get(['reference', 'principal_minor', 'income_code', 'outgoing_code', 'refund_code'])->keyBy('reference'));
         }
 
         return $orders;
+    }
+
+    /** 固定码模拟订单不计入运营列表、定时查单或真实对账。 */
+    private function withoutFixedCodeSimulation(): Builder
+    {
+        return $this->query()->where(fn ($query) => $query->whereNull('channel_scope')->orWhere('channel_scope', '!=', RemittanceChannels::TEST_SMS));
     }
 
     public function savePayment(RemittanceOrder $order, string $trade, ?string $url): void

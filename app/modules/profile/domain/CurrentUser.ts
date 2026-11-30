@@ -10,4 +10,5 @@ export interface CurrentUser {
   email?: string;
   mobile?: string;
   masked_phone?: string | null;
+  simulation_mode?: boolean;
 }

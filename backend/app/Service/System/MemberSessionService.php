@@ -118,6 +118,9 @@ final class MemberSessionService
     /** 返回会员标识、显示名和脱敏手机号。 */
     public function profile(User $member): array
     {
-        return ['memberId' => (string) $member->getKey(), 'userName' => $member->name, 'masked_phone' => $member->maskedPhone()];
+        return [
+            'memberId' => (string) $member->getKey(), 'userName' => $member->name, 'masked_phone' => $member->maskedPhone(),
+            ...($this->testLogin->simulationEnabled() && $this->testLogin->allowsMember($member) ? ['simulation_mode' => true] : []),
+        ];
     }
 }

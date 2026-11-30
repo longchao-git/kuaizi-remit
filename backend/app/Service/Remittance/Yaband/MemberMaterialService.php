@@ -49,9 +49,9 @@ final class MemberMaterialService
     }
 
     /** 只返回当前会员的任务，不向会员暴露上游qno或其他会员资料。 */
-    public function show(int $member, string $reference): Result
+    public function show(int $member, string $reference, ?string $simulationScope = null): Result
     {
-        $task = $this->tasks->find($reference, $member);
+        $task = $this->tasks->find($reference, $member, $simulationScope);
 
         return $task === null ? Result::fail('补件任务不存在', 404) : Result::success($this->present($task));
     }
@@ -96,6 +96,9 @@ final class MemberMaterialService
             return Result::fail('找不到已关联雅本的会员或本人订单', 404);
         }
         $scope = $this->channels->storedScope($link->channel_scope);
+        if ($scope === RemittanceChannels::TEST_SMS) {
+            return Result::fail('模拟补件由测试订单发起', 409);
+        }
         if ($linkedOrder !== null && $this->channels->storedScope($linkedOrder->channel_scope) !== $scope) {
             return Result::fail('补件订单与会员身份所属渠道不一致', 409);
         }
@@ -120,7 +123,7 @@ final class MemberMaterialService
     }
 
     /** 附件直传雅本，业务数据库仅保留请求编号、摘要和结果。 */
-    public function submit(int $member, string $reference, string $reply, ?UploadedFile $file): Result
+    public function submit(int $member, string $reference, string $reply, ?UploadedFile $file, ?string $simulationScope = null): Result
     {
         $reference = strtolower($reference);
         $lock = Cache::lock('yaband-remit:materials:'.$reference, 45);
@@ -129,7 +132,7 @@ final class MemberMaterialService
         }
 
         try {
-            $task = $this->tasks->find($reference, $member);
+            $task = $this->tasks->find($reference, $member, $simulationScope);
             if ($task === null) {
                 return Result::fail('补件任务不存在', 404);
             }

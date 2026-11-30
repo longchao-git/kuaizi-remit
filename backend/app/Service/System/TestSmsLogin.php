@@ -37,9 +37,32 @@ final class TestSmsLogin
     /** 已有测试会话随配置关闭而失效，也不能接管普通会员或员工。 */
     public function allowsMember(User $member): bool
     {
+        return $this->isDedicatedMember($member) && $this->allows($member->phone_e164);
+    }
+
+    /** 专用身份即使关闭固定码或切换渠道，也不会转成可真实汇款的普通会员。 */
+    public function isDedicatedMember(User $member): bool
+    {
+        if ($member->is_platform_staff || ! str_starts_with($member->email, 'test-sms-')) {
+            return false;
+        }
+
         $mobile = $member->phone_e164;
 
-        return ! $member->is_platform_staff && is_string($mobile) && $this->allows($mobile)
-            && hash_equals($this->memberEmail($mobile), $member->email);
+        return $mobile !== null && hash_equals($this->memberEmail($mobile), $member->email);
+    }
+
+    /** 另行开启模拟，且只允许现有固定码的雅本沙箱环境。 */
+    public function simulationEnabled(): bool
+    {
+        return config('remit.test_sms_login.simulation_enabled') === true
+            && config('yaband_remit.environment') === 'sandbox' && $this->enabled();
+    }
+
+    /** 模拟流程只接受专用会员的固定码会话。 */
+    public function allowsSimulation(User $member): bool
+    {
+        return $member->currentAccessToken()?->name === MemberSessionService::TEST_SMS_TOKEN_NAME
+            && $this->simulationEnabled() && $this->allowsMember($member);
     }
 }

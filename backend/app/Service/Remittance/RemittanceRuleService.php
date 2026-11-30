@@ -15,6 +15,20 @@ use Illuminate\Database\DatabaseManager;
 #[Singleton]
 final class RemittanceRuleService
 {
+    private const SIMULATION_RULE = [
+        'base_fee_minor' => 299,
+        'first_order_free' => false,
+        'payment' => [
+            'sepa' => ['basis_points' => 0],
+            'card' => ['basis_points' => 80],
+            'applePay' => ['basis_points' => 80],
+        ],
+        'eta' => [
+            'bank' => ['threshold_minor' => 100_000, 'below' => '预计 1 分钟', 'at_or_above' => '预计 1 个工作日'],
+            'wechat' => ['threshold_minor' => 100_000, 'below' => '预计 1 分钟', 'at_or_above' => '预计 1 个工作日'],
+        ],
+    ];
+
     /** 负责当前规则、保存记录和报价试算。 */
     public function __construct(
         private RemittanceRuleRepository $rules,
@@ -132,15 +146,15 @@ final class RemittanceRuleService
         return $this->calculate($input, $input['rate_ten_thousandths'], $input['simulate_first_order'] ?? false);
     }
 
-    /** 使用服务器汇率与运营规则计算联调报价，不模拟优惠核销。 */
-    public function calculate(array $input, int $rate, bool $simulateFirstOrder = false, int $discountBps = 0): Result
+    /** 使用服务器汇率计算报价。固定码测试账号使用独立的演示费率和时效。 */
+    public function calculate(array $input, int $rate, bool $simulateFirstOrder = false, int $discountBps = 0, bool $testSimulation = false): Result
     {
-        $rule = $this->rules->findByKey('quote');
-        if ($rule === null) {
+        $rule = $testSimulation ? null : $this->rules->findByKey('quote');
+        if (! $testSimulation && $rule === null) {
             return Result::fail('请先配置汇款规则', 409);
         }
 
-        $settings = $rule->settings;
+        $settings = $rule?->settings ?? self::SIMULATION_RULE;
         $spread = $settings['spread_basis_points'] ?? 0;
         $customerRate = intdiv($rate * (10_000 - $spread) + 5_000, 10_000);
         if ($customerRate < 1) {
@@ -176,7 +190,7 @@ final class RemittanceRuleService
             ...$quote,
             'source_rate_ten_thousandths' => $rate,
             'spread_basis_points' => $spread,
-            'rule_revision_id' => $rule->revision_id === null ? null : (string) $rule->revision_id,
+            'rule_revision_id' => $rule?->revision_id === null ? null : (string) $rule->revision_id,
         ]);
     }
 }

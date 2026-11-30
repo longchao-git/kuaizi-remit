@@ -26,7 +26,7 @@ final class MemberMaterialReminder
         $result = $this->notices->send($member, null, [
             'request_id' => (string) $requestId, 'title' => '需要补充资料',
             'body' => '请查看补件要求，并在截止时间前提交。', 'material_reference' => $task->reference,
-        ], broadcast: false);
+        ], broadcast: false, materialScope: $task->channel_scope);
         if ($result->isFail()) {
             throw new YabandException('无法保存补件提醒。');
         }

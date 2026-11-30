@@ -58,14 +58,14 @@ final class MemberNotificationService
     }
 
     /** 写入一条运营通知。相同请求重试返回原记录。 */
-    public function send(int $member, ?int $staff, array $input, bool $broadcast = true): Result
+    public function send(int $member, ?int $staff, array $input, bool $broadcast = true, ?string $materialScope = null): Result
     {
         $order = $input['order_reference'] ?? null;
         $material = $input['material_reference'] ?? null;
         if ($order !== null && $this->orders->find($order, $member) === null) {
             return Result::fail('订单不存在', 404);
         }
-        if ($material !== null && $this->materials->find($material, $member) === null) {
+        if ($material !== null && $this->materials->find($material, $member, $materialScope) === null) {
             return Result::fail('补件任务不存在', 404);
         }
         $notice = $this->notices->createOnce(strtolower($input['request_id']), [

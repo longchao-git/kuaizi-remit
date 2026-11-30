@@ -3,15 +3,18 @@
 namespace App\Controller\Common;
 
 use App\Common\ResponseResult;
+use App\Common\Result;
 use App\Controller\AbstractController;
+use App\Service\Remittance\RemittanceChannels;
 use App\Service\Remittance\RemittanceOrderService;
 use App\Service\Remittance\Yaband\MemberCheckoutService;
+use App\Service\System\TestSmsLogin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class MemberOrderController extends AbstractController
 {
-    public function __construct(private RemittanceOrderService $orders) {}
+    public function __construct(private RemittanceOrderService $orders, private TestSmsLogin $testLogin) {}
 
     /** 按本人订单状态分页，省略筛选时兼容原列表。 */
     public function index(Request $request): JsonResponse
@@ -21,7 +24,9 @@ final class MemberOrderController extends AbstractController
             'status' => ['sometimes', 'in:processing,completed,refund'],
         ]);
         $status = $input['status'] ?? null;
-        $result = $this->orders->page((int) ($input['page'] ?? 1), (int) $request->user()->getKey(), filters: ['member_status' => $status]);
+        $result = $this->orders->page((int) ($input['page'] ?? 1), (int) $request->user()->getKey(), filters: [
+            'member_status' => $status, 'simulation_scope' => $this->simulationScope($request),
+        ]);
         $payload = $result->getData();
         if ($status !== null) {
             $payload['status_filter'] = $status;
@@ -33,12 +38,12 @@ final class MemberOrderController extends AbstractController
     /** 读取个人中心汇款金额，统计范围仅包括当前会员。 */
     public function summary(Request $request): JsonResponse
     {
-        return $this->success($this->orders->memberSummary((int) $request->user()->getKey()));
+        return $this->success($this->orders->memberSummary((int) $request->user()->getKey(), $this->simulationScope($request)));
     }
 
     public function show(Request $request, string $reference): JsonResponse
     {
-        $result = $this->orders->details($reference, (int) $request->user()->getKey());
+        $result = $this->orders->details($reference, (int) $request->user()->getKey(), $this->simulationScope($request));
 
         return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, 404);
     }
@@ -56,7 +61,12 @@ final class MemberOrderController extends AbstractController
     /** 本人主动查单；路由限频，状态更新复用已有核对逻辑。 */
     public function refresh(Request $request, string $reference): JsonResponse
     {
-        $result = $this->orders->refreshForMember($reference, (int) $request->user()->getKey());
+        $input = $request->validate(['simulation_step' => ['sometimes', 'required', 'in:review,paid,delivered,materials,refunding,refunded,failed']]);
+        $step = $input['simulation_step'] ?? null;
+        if ($step !== null && ! $this->testLogin->allowsSimulation($request->user())) {
+            return ResponseResult::json(Result::fail('模拟订单状态仅对已开通的测试账号开放', 403), 403);
+        }
+        $result = $this->orders->refreshForMember($reference, (int) $request->user()->getKey(), $this->simulationScope($request), $step);
 
         return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());
     }
@@ -67,5 +77,11 @@ final class MemberOrderController extends AbstractController
         $result = $checkout->accounts($request->user(), $input['payout_method']);
 
         return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());
+    }
+
+    /** 专用账号只读取自己的模拟订单，即使关闭模拟操作。 */
+    private function simulationScope(Request $request): ?string
+    {
+        return $this->testLogin->isDedicatedMember($request->user()) ? RemittanceChannels::TEST_SMS : null;
     }
 }

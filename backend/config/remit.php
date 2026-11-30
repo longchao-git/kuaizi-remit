@@ -14,6 +14,7 @@ return [
     'local_sms_login' => env('REMIT_LOCAL_SMS_LOGIN', false),
     'test_sms_login' => [
         'enabled' => env('REMIT_TEST_SMS_LOGIN_ENABLED', false),
+        'simulation_enabled' => env('REMIT_TEST_SMS_SIMULATION_ENABLED', false),
         'mobile' => env('REMIT_TEST_SMS_LOGIN_MOBILE'),
         'code' => env('REMIT_TEST_SMS_LOGIN_CODE'),
     ],

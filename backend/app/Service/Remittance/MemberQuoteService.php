@@ -7,6 +7,7 @@ use App\Common\Result;
 use App\Constants\Common\ErrorCode;
 use App\Model\Remittance\RemittanceCoupon;
 use App\Model\Remittance\RemittanceQuoteRecord;
+use App\Model\System\User;
 use App\Repository\Remittance\RemittanceCouponRepository;
 use App\Repository\Remittance\RemittanceOrderRepository;
 use App\Repository\Remittance\RemittanceQuoteRecordRepository;
@@ -30,8 +31,9 @@ final class MemberQuoteService
     ) {}
 
     /** 按所选渠道报价，并保存费用和实际锁汇状态。 */
-    public function estimate(array $input, int $member): Result
+    public function estimate(array $input, User $account): Result
     {
+        $member = (int) $account->getKey();
         $coupon = null;
         if (isset($input['coupon_id'])) {
             $coupon = $this->coupons->ownedActive($input['coupon_id'], $member);
@@ -47,7 +49,7 @@ final class MemberQuoteService
         }
 
         try {
-            $scope = $this->channels->activeScope();
+            $scope = $this->channels->memberScope($account);
             $locked = $this->channels->rateLock($scope)?->lock($member, $input);
         } catch (YabandException) {
             return Result::fail('当前汇款渠道无法锁定汇率，请核对配置或稍后再试。', ErrorCode::QUOTE_UNAVAILABLE);
@@ -74,7 +76,9 @@ final class MemberQuoteService
             return Result::fail('当前无法获取汇率，请稍后再试。', ErrorCode::QUOTE_UNAVAILABLE);
         }
 
-        $quote = $this->rules->calculate($input, $rate, discountBps: $coupon?->discount_bps ?? 0);
+        $quote = $this->rules->calculate(
+            $input, $rate, discountBps: $coupon?->discount_bps ?? 0, testSimulation: $scope === RemittanceChannels::TEST_SMS,
+        );
         if ($quote->isFail()) {
             $message = $quote->getMsg() === '请先配置汇款规则' ? '汇款规则尚未配置。' : '当前无法获取有效汇率，请稍后再试。';
 
@@ -96,7 +100,7 @@ final class MemberQuoteService
 
         return Result::success([
             ...$clientQuote,
-            ...($scope === RemittanceChannels::LOCAL ? ['simulated' => true] : []),
+            ...(RemittanceChannels::isSimulated($scope) ? ['simulated' => true] : []),
             'record_no' => $record->reference,
         ]);
     }
@@ -119,7 +123,7 @@ final class MemberQuoteService
     public function margin(string $reference, int $fxIncomeMinor, int $costMinor): Result
     {
         $record = $this->records->findByReference($reference);
-        if ($record === null) {
+        if ($record === null || $record->channel_scope === RemittanceChannels::TEST_SMS) {
             return Result::fail('试算记录不存在', 404);
         }
 

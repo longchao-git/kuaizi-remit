@@ -195,7 +195,7 @@
       <button class="card account-link" :disabled="busy" @tap="confirmClosure">
         <image class="account-icon" src="/static/remit/shield.svg" mode="aspectFit" />
         <view class="account-link-text">
-          <text>账号注销</text>
+          <text>{{ member?.simulation_mode ? '模拟注销' : '账号注销' }}</text>
         </view>
         <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
       </button>
@@ -229,13 +229,13 @@
       </view>
       <view class="account-remittance-summary" role="group" aria-label="汇款额度">
         <view class="account-summary-column">
-          <text class="account-summary-label">本月已汇</text>
+          <text class="account-summary-label">{{ accountSummary?.simulated ? '本月模拟汇款' : '本月已汇' }}</text>
           <text v-if="accountSummary" class="account-summary-value">€{{ formatAmount(accountSummary.monthly_sent_principal_minor) }}</text>
           <text v-else class="account-summary-status">{{ accountSummaryLoading ? '查询中' : '暂不可用' }}</text>
           <text class="account-summary-note">按本月下单且已下发统计</text>
         </view>
         <view class="account-summary-column">
-          <text class="account-summary-label">剩余额度</text>
+          <text class="account-summary-label">{{ accountSummary?.simulated ? '模拟剩余额度' : '剩余额度' }}</text>
           <text v-if="accountSummary?.remaining_limit_minor != null" class="account-summary-value">€{{ formatAmount(accountSummary.remaining_limit_minor) }}</text>
           <text v-else class="account-summary-status">{{ accountSummary ? '待确认' : accountSummaryLoading ? '查询中' : '暂不可用' }}</text>
         </view>
@@ -266,7 +266,7 @@
       </view>
       <view class="home-content session-home session-content">
         <view v-if="announcement" class="promotion payment-notice">{{ announcement }}</view>
-        <text v-if="quote?.simulated" class="description">本地模拟报价，不会扣款。</text>
+        <text v-if="member?.simulation_mode || quote?.simulated" class="description">测试模式 · 不会扣款</text>
         <view class="card quote-card">
           <view class="line quote-label"><text>汇款金额</text><text class="pill">EUR → CNY</text></view>
           <view class="currency">
@@ -428,6 +428,7 @@ interface QuoteEstimate {
 }
 
 interface MemberRemittanceSummary {
+  simulated?: boolean;
   monthly_sent_principal_minor: number;
   remaining_limit_minor: number | null;
 }
@@ -958,11 +959,12 @@ function logout() {
 
 function confirmClosure() {
   return perform(async () => {
+    const simulation = member.value?.simulation_mode === true;
     const accepted = await new Promise<boolean>((resolve, reject) => {
       uni.showModal({
-        title: '确认注销账号？',
-        content: '注销后将退出登录，此账号无法再次登录。请先处理未完成的汇款和退款。',
-        confirmText: '确认注销',
+        title: simulation ? '确认模拟注销？' : '确认注销账号？',
+        content: simulation ? '本次测试会退出登录，测试账号可以重新登录。' : '注销后将退出登录，此账号无法再次登录。请先处理未完成的汇款和退款。',
+        confirmText: simulation ? '开始模拟' : '确认注销',
         success: ({ confirm }) => resolve(confirm),
         fail: () => reject(new Error('无法打开注销确认，请重试')),
       });
@@ -971,16 +973,16 @@ function confirmClosure() {
 
     closingAccount.value = true;
     try {
-      const result = await request.post<{ execution_status: string }>(
+      const result = await request.post<{ execution_status: string; simulated?: boolean }>(
         'app/account/closure', { confirm: true }, { handleUnauthorized: false },
       );
       if (result?.execution_status !== 'completed') throw new Error('注销结果尚未确认，请稍后再次查看');
       clearSession();
       if (!props.allowLocalLogin) emit('back');
+      uni.showToast({ title: result.simulated ? '模拟注销完成' : '账号已注销', icon: 'none' });
     } finally {
       closingAccount.value = false;
     }
-    uni.showToast({ title: '账号已注销', icon: 'none' });
   });
 }
 

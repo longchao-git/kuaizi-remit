@@ -20,11 +20,13 @@ final readonly class LocalRemittanceChannel implements RemittanceChannel, Remitt
     public function __construct(
         private RemittanceOrderRepository $orders,
         private YabandRemitMemberRepository $members,
+        private string $scope = RemittanceChannels::LOCAL,
+        private ?string $step = null,
     ) {}
 
     public function lock(int $member, array $request): array
     {
-        $rate = filter_var(config('remit.local_rate_ten_thousandths'), FILTER_VALIDATE_INT, [
+        $rate = filter_var($this->scope === RemittanceChannels::TEST_SMS ? 80540 : config('remit.local_rate_ten_thousandths'), FILTER_VALIDATE_INT, [
             'options' => ['min_range' => 1, 'max_range' => 1_000_000],
         ]);
         if ($rate === false) {
@@ -84,7 +86,7 @@ final readonly class LocalRemittanceChannel implements RemittanceChannel, Remitt
     public function accounts(User $member, string $payoutMethod): array
     {
         $link = $this->members->findFor((int) $member->id);
-        if ($link?->channel_scope !== RemittanceChannels::LOCAL || ! ($link->statuses['kyc_passed'] ?? false)
+        if ($link?->channel_scope !== $this->scope || ! ($link->statuses['kyc_passed'] ?? false)
             || ! ($link->statuses['remittance_enabled'] ?? false)) {
             return [];
         }
@@ -128,13 +130,17 @@ final readonly class LocalRemittanceChannel implements RemittanceChannel, Remitt
     public function queryTransaction(string $requestId, string $tradeId, bool $whiteLabel): array
     {
         $order = str_starts_with($tradeId, 'sim-') ? $this->orders->find(substr($tradeId, 4), null) : null;
-        if ($order?->channel_scope !== RemittanceChannels::LOCAL || $order->provider_trade_id !== $tradeId) {
+        if ($order?->channel_scope !== $this->scope || $order->provider_trade_id !== $tradeId) {
             throw new YabandException('找不到模拟订单。');
         }
-        [$income, $outgoing, $refund] = match (config('remit.local_scenario')) {
+        $scenario = $this->scope === RemittanceChannels::TEST_SMS ? $this->step : config('remit.local_scenario');
+        [$income, $outgoing, $refund] = match ($scenario) {
+            null => [$order->income_code, $order->outgoing_code, $order->refund_code],
             'pending' => ['03', '01', '00'],
+            'review' => ['04', '01', '00'],
             'paid' => ['00', '01', '00'],
             'delivered' => ['00', '05', '00'],
+            'materials' => ['00', '06', '00'],
             'failed' => ['06', '01', '00'],
             'refunding' => ['00', '03', '02'],
             'refunded' => ['00', '03', '04'],
@@ -151,7 +157,7 @@ final readonly class LocalRemittanceChannel implements RemittanceChannel, Remitt
     private function link(string $uid): YabandRemitMember
     {
         $link = $this->members->findByUid($uid);
-        if ($link?->channel_scope !== RemittanceChannels::LOCAL) {
+        if ($link?->channel_scope !== $this->scope) {
             throw new YabandException('找不到模拟身份。');
         }
 

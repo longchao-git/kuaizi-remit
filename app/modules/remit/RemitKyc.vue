@@ -42,6 +42,7 @@
       {{ profileOpen ? '收起身份资料' : '填写身份资料' }}
     </button>
     <view v-if="canEditProfile && profileOpen" class="card status-card profile-form">
+      <button v-if="status?.simulated" class="inline-action accent" :disabled="busy" @tap="useExampleProfile">填写示例资料</button>
       <view v-if="Object.keys(fieldErrors).length" role="alert" class="field-errors">
         <text v-for="(message, field) in fieldErrors" :key="field">{{ fieldLabels[field] || '身份资料' }}：{{ message }}</text>
       </view>
@@ -262,6 +263,18 @@ function selectDocument(event: { detail: { value: string | number } }) {
 
 function selectGender(event: { detail: { value: string | number } }) {
   profile.gender = genders[Number(event.detail.value)]?.value ?? '';
+}
+
+function useExampleProfile() {
+  if (!status.value?.simulated || !canEditProfile.value || busy.value) return;
+  const expiry = new Date();
+  expiry.setUTCFullYear(expiry.getUTCFullYear() + 2);
+  Object.assign(profile, {
+    first_name: 'Demo', last_name: 'Test', nationality: 'ES', id_type: 'passport', id_number: 'TEST-ONLY',
+    expiry_date: expiry.toISOString().slice(0, 10), birthday: '1990-01-01', gender: 'F',
+    address: { country: 'ES', address_line1: 'Demo Street', address_line2: '', post_code: '00000', city: 'Demo' },
+  });
+  fieldErrors.value = {};
 }
 
 function submitProfile() {
