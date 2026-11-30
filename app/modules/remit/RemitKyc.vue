@@ -55,12 +55,20 @@
         <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" aria-hidden="true" />
       </button>
       <input v-model="profile.id_number" placeholder="证件号码" maxlength="64" :disabled="busy" />
-      <picker mode="date" :value="profile.expiry_date" :start="status?.server_date" :disabled="busy" @change="profile.expiry_date = String($event.detail.value)">
-        <view class="profile-option" :class="{ invalid: fieldErrors.expiry_date }">{{ profile.expiry_date || '证件有效期至' }}</view>
-      </picker>
-      <picker mode="date" :value="profile.birthday" :end="latestBirthday" :disabled="busy" @change="profile.birthday = String($event.detail.value)">
-        <view class="profile-option" :class="{ invalid: fieldErrors.birthday }">{{ profile.birthday || '出生日期' }}</view>
-      </picker>
+      <button
+        v-for="field in dateFields"
+        :key="field.value"
+        class="profile-option profile-select"
+        :class="{ invalid: fieldErrors[field.value] }"
+        role="button"
+        tabindex="0"
+        hover-class="none"
+        :disabled="busy"
+        @tap="openProfileChoice(field.value)"
+      >
+        <text>{{ profile[field.value] || field.label }}</text>
+        <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" aria-hidden="true" />
+      </button>
       <button class="profile-option profile-select" role="button" tabindex="0" hover-class="none"
         :disabled="busy" @tap="openProfileChoice('gender')">
         <text>{{ profileChoiceLabel('gender') }}</text>
@@ -87,12 +95,21 @@
       <button v-if="heroTone !== 'success' || !status?.remittance_enabled"
         class="inline-action accent" :disabled="busy" @tap="refresh">{{ busy ? '处理中…' : '查询认证进度' }}</button>
     </view>
-    <RemitChoiceSheet
-      v-if="profileChoice && canEditProfile && profileOpen"
-      :title="profileChoices[profileChoice].title"
-      :options="profileChoices[profileChoice].options"
-      :selected="profile[profileChoice]"
+    <ChoiceSheet
+      v-if="listChoice && canEditProfile && profileOpen"
+      :title="profileChoices[listChoice].title"
+      :options="profileChoices[listChoice].options"
+      :selected="profile[listChoice]"
       @select="selectProfileChoice"
+      @close="closeProfileChoice"
+    />
+    <DateChoiceSheet
+      v-if="dateChoice && canEditProfile && profileOpen"
+      :title="dateChoice.label"
+      :value="profile[dateChoice.value]"
+      :min="dateChoice.value === 'expiry_date' ? status?.server_date : undefined"
+      :max="dateChoice.value === 'birthday' ? latestBirthday : undefined"
+      @select="selectProfileDate"
       @close="closeProfileChoice"
     />
   </view>
@@ -101,7 +118,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import request, { UnauthorizedError, ValidationError } from '@/request/http';
-import RemitChoiceSheet from './RemitChoiceSheet.vue';
+import ChoiceSheet from '@/components/choice-sheet/ChoiceSheet.vue';
+import DateChoiceSheet from '@/components/choice-sheet/DateChoiceSheet.vue';
 
 interface KycStatus {
   simulated?: boolean;
@@ -155,8 +173,18 @@ const profileChoices = {
     options: [{ label: '男', value: 'M' }, { label: '女', value: 'F' }],
   },
 };
-type ProfileChoice = keyof typeof profileChoices;
-const profileChoice = ref<ProfileChoice>();
+const dateFields = [
+  { value: 'expiry_date', label: '证件有效期至' },
+  { value: 'birthday', label: '出生日期' },
+] as const;
+type ListChoice = keyof typeof profileChoices;
+type DateChoice = (typeof dateFields)[number]['value'];
+const profileChoice = ref<ListChoice | DateChoice>();
+const listChoice = computed(() => {
+  const field = profileChoice.value;
+  return field === 'id_type' || field === 'gender' ? field : undefined;
+});
+const dateChoice = computed(() => dateFields.find(field => field.value === profileChoice.value));
 const options = { handleUnauthorized: false };
 let active = true;
 let awaitingReturn = false;
@@ -280,12 +308,12 @@ function returnedFromBrowser() {
 }
 // #endif
 
-function profileChoiceLabel(field: ProfileChoice) {
+function profileChoiceLabel(field: ListChoice) {
   const choice = profileChoices[field];
   return choice.options.find(item => item.value === profile[field])?.label ?? `请${choice.title}`;
 }
 
-function openProfileChoice(field: ProfileChoice) {
+function openProfileChoice(field: ListChoice | DateChoice) {
   if (!canEditProfile.value || !profileOpen.value || busy.value) return;
   uni.hideKeyboard();
   profileChoice.value = field;
@@ -298,10 +326,18 @@ function closeProfileChoice(): boolean {
 }
 
 function selectProfileChoice(value: string) {
-  const field = profileChoice.value;
+  const field = listChoice.value;
   if (!field || !canEditProfile.value || busy.value) return;
   if (!profileChoices[field].options.some(option => option.value === value)) return;
   profile[field] = value;
+  closeProfileChoice();
+}
+
+function selectProfileDate(value: string) {
+  const field = dateChoice.value?.value;
+  if (!field || !canEditProfile.value || busy.value) return;
+  profile[field] = value;
+  delete fieldErrors.value[field];
   closeProfileChoice();
 }
 

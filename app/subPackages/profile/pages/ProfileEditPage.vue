@@ -3,12 +3,13 @@
 		<navbar title="资料修改" showBack background="transparent"></navbar>
 
 		<view class="content-card">
-			<view class="avatar-section" @click="chooseAvatar">
+			<button class="avatar-section" role="button" tabindex="0" aria-label="更换头像" hover-class="none"
+				:disabled="loading || saving || uploading" @tap="openAvatarSource">
 				<view class="avatar-wrap">
 					<image class="avatar-image" :src="form.headImg || '/static/logo.png'" mode="aspectFill"></image>
 					<image class="avatar-camera" src="/static/iconRight.png" mode="aspectFit"></image>
 				</view>
-			</view>
+			</button>
 
 			<view class="form-row">
 				<view class="label">昵称</view>
@@ -45,14 +46,41 @@
 		<view class="submit-btn" :class="{ disabled: loading || saving || uploading }" @click="submit">
 			{{ loading ? '加载中...' : saving ? '保存中...' : uploading ? '上传中...' : '确定' }}
 		</view>
+		<ImageSourceSheet v-if="avatarSourceOpen" @select="selectAvatarSource" @close="avatarSourceOpen = false" />
 	</view>
 </template>
 
 <script setup lang="ts">
-import { onLoad } from '@dcloudio/uni-app';
+import { onBackPress, onLoad } from '@dcloudio/uni-app';
+import { ref } from 'vue';
+import ImageSourceSheet from '@/components/choice-sheet/ImageSourceSheet.vue';
 import { useProfileEditPage } from '@/subPackages/profile/application/useProfileEditPage';
 
 const { form, loading, saving, uploading, initPage, chooseAvatar, submit } = useProfileEditPage();
+const avatarSourceOpen = ref(false);
+
+function openAvatarSource() {
+	if (loading.value || saving.value || uploading.value) return;
+	// #ifdef APP-PLUS
+	uni.hideKeyboard();
+	avatarSourceOpen.value = true;
+	// #endif
+	// #ifndef APP-PLUS
+	void chooseAvatar();
+	// #endif
+}
+
+function selectAvatarSource(source: 'album' | 'camera') {
+	avatarSourceOpen.value = false;
+	void chooseAvatar(source);
+}
+
+onBackPress(() => {
+	if (!avatarSourceOpen.value) return false;
+	avatarSourceOpen.value = false;
+	return true;
+});
+
 function selectGender(value: 'MAN' | 'WOMAN') {
 	if (!loading.value && !saving.value && !uploading.value) form.gender = value;
 }
@@ -83,7 +111,15 @@ onLoad(() => {
 .avatar-section {
 	display: flex;
 	justify-content: center;
-	padding-bottom: 32rpx;
+	width: 100%;
+	margin: 0;
+	padding: 0 0 32rpx;
+	border: 0;
+	background: transparent;
+}
+
+.avatar-section::after {
+	border: 0;
 }
 
 .avatar-wrap {

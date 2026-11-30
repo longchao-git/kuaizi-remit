@@ -1,7 +1,7 @@
 <template>
-  <view class="sheet-overlay choice-overlay">
+  <view class="choice-overlay">
     <view class="sheet-scrim" aria-hidden="true" @tap="$emit('close')" @touchmove.stop.prevent />
-    <view class="sheet choice-sheet" role="dialog" aria-modal="true" :aria-label="title">
+    <view ref="panel" class="choice-sheet" role="dialog" aria-modal="true" :aria-label="title">
       <view class="choice-header">
         <text>{{ title }}</text>
         <button
@@ -12,10 +12,10 @@
           aria-label="关闭"
           @tap="$emit('close')"
         >
-          <view class="country-dismiss-icon" aria-hidden="true" />
+          <view class="choice-close-icon" aria-hidden="true" />
         </button>
       </view>
-      <view class="choice-list" role="group" :aria-label="title">
+      <view v-if="options" class="choice-list" role="group" :aria-label="title">
         <button
           v-for="option in options"
           :key="option.value"
@@ -31,19 +31,21 @@
           <view v-if="selected !== undefined" class="choice-mark" aria-hidden="true" />
         </button>
       </view>
+      <slot v-else />
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted } from 'vue';
+import { nextTick, onMounted, onUnmounted, ref } from 'vue';
 
 defineProps<{
   title: string;
-  options: readonly { value: string; label: string }[];
+  options?: readonly { value: string; label: string }[];
   selected?: string;
 }>();
 const emit = defineEmits<{ close: []; select: [value: string] }>();
+const panel = ref<HTMLElement | { $el: HTMLElement }>();
 
 // #ifdef H5
 let previousFocus: HTMLElement | null = null;
@@ -57,7 +59,7 @@ function handleKey(event: KeyboardEvent) {
     emit('close');
     return;
   }
-  const controls = Array.from(dialog.querySelectorAll<HTMLElement>('[tabindex="0"]'));
+  const controls = Array.from(dialog.querySelectorAll<HTMLElement>('[tabindex="0"]:not([disabled])'));
   const target = document.activeElement;
   if (event.key === 'Tab') {
     const first = controls[0];
@@ -66,7 +68,7 @@ function handleKey(event: KeyboardEvent) {
       event.preventDefault();
       (event.shiftKey ? last : first)?.focus();
     }
-  } else if (event.key === 'Enter' || event.key === ' ') {
+  } else if ((event.key === 'Enter' || event.key === ' ') && target?.getAttribute('role') === 'button') {
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat && target instanceof HTMLElement && controls.includes(target)) {
@@ -77,7 +79,7 @@ function handleKey(event: KeyboardEvent) {
 
 onMounted(() => {
   previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  dialog = document.querySelector('.choice-sheet');
+  dialog = panel.value instanceof HTMLElement ? panel.value : panel.value?.$el ?? null;
   dialog?.querySelector<HTMLElement>('.choice-close')?.focus();
   document.addEventListener('keydown', handleKey, true);
 });
@@ -90,21 +92,32 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.sheet-overlay.choice-overlay {
-  z-index: 12;
+.choice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
   overscroll-behavior: contain;
 }
 .choice-overlay .sheet-scrim {
+  position: absolute;
+  inset: 0;
   background: rgba(0, 0, 0, .47);
   touch-action: none;
 }
-.sheet.choice-sheet {
+.choice-sheet {
+  position: relative;
   display: flex;
+  width: 100%;
+  box-sizing: border-box;
   flex-direction: column;
+  max-height: calc(100vh - var(--remit-status-inset, 0rpx) - 16rpx);
   max-height: calc(100dvh - var(--remit-status-inset, 0rpx) - 16rpx);
   padding: 0 32rpx max(32rpx, calc(16rpx + env(safe-area-inset-bottom, 0rpx)));
   overflow: hidden;
   border-radius: 40rpx 40rpx 0 0;
+  background: #fff;
   box-shadow: 0 -12rpx 42rpx rgba(24, 20, 48, .12);
   color: #303030;
 }
@@ -133,6 +146,31 @@ onUnmounted(() => {
   border: 0;
   background: transparent;
   transform: translateY(-50%);
+}
+.choice-close::after,
+.choice-row::after {
+  border: 0;
+}
+.choice-close-icon {
+  position: relative;
+  width: 50rpx;
+  height: 50rpx;
+  border-radius: 50%;
+  background: #f5f5f5;
+}
+.choice-close-icon::before,
+.choice-close-icon::after {
+  position: absolute;
+  inset: 15rpx auto auto 24rpx;
+  width: 2rpx;
+  height: 20rpx;
+  border-radius: 2rpx;
+  background: #666;
+  content: '';
+  transform: rotate(45deg);
+}
+.choice-close-icon::after {
+  transform: rotate(-45deg);
 }
 .choice-list {
   display: flex;
@@ -163,7 +201,7 @@ onUnmounted(() => {
   text-align: left;
 }
 .choice-row.is-selected {
-  border-color: var(--remit-accent);
+  border-color: var(--remit-accent, #5e51f1);
   background: #f8f7ff;
 }
 .choice-row:active {
@@ -177,6 +215,6 @@ onUnmounted(() => {
   border-radius: 50%;
 }
 .is-selected .choice-mark {
-  border: 10rpx solid var(--remit-accent);
+  border: 10rpx solid var(--remit-accent, #5e51f1);
 }
 </style>

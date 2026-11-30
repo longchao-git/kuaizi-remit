@@ -157,7 +157,7 @@
         </view>
       </view>
     </RemitRefreshScroll>
-    <RemitChoiceSheet
+    <ChoiceSheet
       v-if="simulationOrder && simulationOrder === detail?.reference && detail.can_simulate && !readOnly"
       title="选择模拟状态"
       :options="simulationSteps"
@@ -218,7 +218,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import RemitEmptyState from './RemitEmptyState.vue';
-import RemitChoiceSheet from './RemitChoiceSheet.vue';
+import ChoiceSheet from '@/components/choice-sheet/ChoiceSheet.vue';
 import RemitRefreshScroll from './RemitRefreshScroll.vue';
 import { useRemitLoading } from './useRemitLoading';
 import request, { UnauthorizedError } from '@/request/http';

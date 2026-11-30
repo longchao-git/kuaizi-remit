@@ -23,11 +23,12 @@
             <view class="material-upload-copy">
               <view class="attachment-actions">
                 <!-- #ifdef APP-PLUS -->
-                <button class="inline-action accent" :disabled="busy || choosing" @tap="choose">拍照或选图</button>
+                <button class="inline-action accent" role="button" tabindex="0"
+                  :disabled="busy || choosing" @tap="openImageSource">拍照或选图</button>
                 <button class="inline-action accent" :disabled="busy || choosing" @tap="choosePdf">选择 PDF</button>
                 <!-- #endif -->
                 <!-- #ifndef APP-PLUS -->
-                <button class="inline-action accent" :disabled="busy || choosing" @tap="choose">选择附件</button>
+                <button class="inline-action accent" :disabled="busy || choosing" @tap="choose()">选择附件</button>
                 <!-- #endif -->
               </view>
               <text class="material-deadline">{{ formats }}，附件可选，单个最大 75,000 字节</text>
@@ -74,10 +75,12 @@
       </template>
     </view>
   </RemitRefreshScroll>
+  <ImageSourceSheet v-if="imageSourceOpen && editorTask?.can_submit" @select="selectImageSource" @close="imageSourceOpen = false" />
 </template>
 
 <script setup lang="ts">
 import RemitRefreshScroll from './RemitRefreshScroll.vue';
+import ImageSourceSheet from '@/components/choice-sheet/ImageSourceSheet.vue';
 import { formatRemitTimestamp } from './previewOrder';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { BASE_URL } from '@/config/api';
@@ -123,6 +126,7 @@ const pageTitle = computed(() => editorTask.value ? '上传资料' : '订单需�
 const reply = ref('');
 const busy = ref(false);
 const choosing = ref(false);
+const imageSourceOpen = ref(false);
 const error = ref('');
 const maxAttachmentBytes = 75_000;
 let formats = 'JPG、PNG';
@@ -163,6 +167,7 @@ function replaceFile(attachment?: Attachment) {
 }
 
 function clearEditor() {
+  imageSourceOpen.value = false;
   selected.value = '';
   reply.value = '';
   replaceFile();
@@ -233,14 +238,29 @@ function confirmDiscard(action: () => void) {
 }
 
 function back(): boolean {
+  if (imageSourceOpen.value) {
+    imageSourceOpen.value = false;
+    return true;
+  }
   if (busy.value || choosing.value || confirming) return true;
   if (!selected.value) return false;
   confirmDiscard(() => emit('leave'));
   return true;
 }
 
-function choose() {
-  if (busy.value || choosing.value) return;
+function openImageSource() {
+  if (busy.value || choosing.value || !editorTask.value?.can_submit) return;
+  uni.hideKeyboard();
+  imageSourceOpen.value = true;
+}
+
+function selectImageSource(source: 'album' | 'camera') {
+  imageSourceOpen.value = false;
+  choose(source);
+}
+
+function choose(source?: 'album' | 'camera') {
+  if (busy.value || choosing.value || !editorTask.value?.can_submit) return;
   choosing.value = true;
   const reference = selected.value;
   error.value = '';
@@ -279,6 +299,7 @@ function choose() {
   uni.chooseImage({
     count: 1,
     sizeType: ['compressed'],
+    sourceType: source ? [source] : ['album', 'camera'],
     fail,
     success(result) {
       const selectedFile = Array.isArray(result.tempFiles) ? result.tempFiles[0] : result.tempFiles;

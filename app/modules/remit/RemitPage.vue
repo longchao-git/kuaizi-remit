@@ -342,7 +342,7 @@
         <RemitEmptyState v-else title="没有匹配的可用国家或区号" />
       </view>
     </view>
-    <RemitChoiceSheet
+    <ChoiceSheet
       v-if="couponChoiceOpen"
       title="选择优惠券"
       :options="couponChoices"
@@ -364,7 +364,7 @@ import { getErrorMessage } from "@/shared/utils/error";
 import RemitPrototype from "./RemitPrototype.vue";
 import RemitLocalSession from "./RemitLocalSession.vue";
 import RemitEmptyState from "./RemitEmptyState.vue";
-import RemitChoiceSheet from "./RemitChoiceSheet.vue";
+import ChoiceSheet from "@/components/choice-sheet/ChoiceSheet.vue";
 import { screens } from "./prototypeScreens";
 import { createIdentityNotification, createOrderNotification, notifications, orders } from "./previewContent";
 import {

@@ -30,10 +30,17 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import { onBackPress } from '@dcloudio/uni-app';
 import EmptyState from '@/components/empty-state/empty-state.vue';
 import ActionSheet from '@/components/action-sheet/ActionSheet.vue';
 import ContentCard from '@/components/content-card/ContentCard.vue';
 const sheetVisible = ref(false);
+onBackPress(() => {
+	if (!sheetVisible.value) return false;
+	sheetVisible.value = false;
+	return true;
+});
+
 function openPatterns() { uni.navigateTo({ url: '/subPackages/showcase/pages/PatternShowcasePage' }); }
 const interceptBack = ref(false);
 const status = ref('等待操作');

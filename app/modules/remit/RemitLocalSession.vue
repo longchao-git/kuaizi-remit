@@ -387,7 +387,7 @@
       @claim="claimHomeOffer"
       @dismiss="dismissHomeOffer"
     />
-    <RemitChoiceSheet
+    <ChoiceSheet
       v-if="onHome && payoutMethodChoiceOpen"
       title="人民币到账方式"
       :options="payoutMethods"
@@ -418,7 +418,7 @@ import RemitTickets from './RemitTickets.vue';
 import RemitKyc from './RemitKyc.vue';
 import RemitPayoutAccounts from './RemitPayoutAccounts.vue';
 import RemitEmptyState from './RemitEmptyState.vue';
-import RemitChoiceSheet from './RemitChoiceSheet.vue';
+import ChoiceSheet from '@/components/choice-sheet/ChoiceSheet.vue';
 import { listPayoutAccounts, type PayoutAccount } from './payoutAccounts';
 import type { MemberCoupon } from './memberCoupon';
 import { declarationError, emptyDeclaration, fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';

@@ -30,13 +30,19 @@ export const useProfileEditPage = () => {
     }
   };
 
-  const chooseAvatar = async () => {
+  const chooseAvatar = async (source?: 'album' | 'camera') => {
     if (loading.value || saving.value || uploading.value) return;
     uploading.value = true;
     try {
       if (!(await sessionService.checkLogin(1))) return;
       const chosen = await new Promise<UniApp.ChooseImageSuccessCallbackResult>((resolve, reject) => {
-        uni.chooseImage({ count: 1, sizeType: ['compressed'], sourceType: ['album', 'camera'], success: resolve, fail: reject });
+        uni.chooseImage({
+          count: 1,
+          sizeType: ['compressed'],
+          sourceType: source ? [source] : ['album', 'camera'],
+          success: resolve,
+          fail: reject,
+        });
       });
       const file = (chosen.tempFiles as { path: string; size: number; type?: string }[])[0];
       const filePath = chosen.tempFilePaths[0];

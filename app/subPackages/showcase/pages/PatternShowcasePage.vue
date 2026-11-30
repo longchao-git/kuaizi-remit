@@ -15,7 +15,7 @@
     </view>
     <DetailSection title="图文表单">
       <TextAreaField v-model="content" label="内容说明" description="保留原输入区、字数和间距；仅演示必填规则。" required :disabled="saving" :error="formError" />
-      <ImageGrid v-model="images" :upload-adapter="localImage" :readonly="saving" @busy="imageBusy = $event" />
+      <ImageGrid ref="imageGrid" v-model="images" :upload-adapter="localImage" :readonly="saving" @busy="imageBusy = $event" />
       <view class="controls"><label><switch :checked="failUpload" @change="failUpload = ($event as CustomEvent<{ value: boolean }>).detail.value" />模拟图片处理失败</label><label><switch :checked="failSave" @change="failSave = ($event as CustomEvent<{ value: boolean }>).detail.value" />模拟保存失败</label></view>
       <text class="feedback" role="status">{{ outcome }}</text>
     </DetailSection>
@@ -25,6 +25,7 @@
 </template>
 <script setup lang="ts">
 import { ref } from 'vue';
+import { onBackPress } from '@dcloudio/uni-app';
 import SearchBar from '@/components/search-bar/SearchBar.vue';
 import FilterTabs from '@/components/filter-tabs/FilterTabs.vue';
 import ListStatus from '@/components/list-status/ListStatus.vue';
@@ -33,6 +34,9 @@ import ImageGrid from '@/components/image-grid/ImageGrid.vue';
 import BottomActionBar from '@/components/bottom-action-bar/BottomActionBar.vue';
 import DetailSection from '@/components/detail-section/DetailSection.vue';
 import ContentCard from '@/components/content-card/ContentCard.vue';
+const imageGrid = ref<InstanceType<typeof ImageGrid>>();
+onBackPress(() => imageGrid.value?.closeImageSource() ?? false);
+
 const keyword = ref(''); const searched = ref(''); const category = ref('all'); const section = ref('list');
 const categories = [{ value: 'all', label: '全部' }, { value: 'common', label: '常用资料' }, { value: 'long', label: '用于验证横向滚动的较长分类名称' }, { value: 'disabled', label: '暂不可用', disabled: true }];
 const sections = [{ value: 'list', label: '资料' }, { value: 'detail', label: '详情' }, { value: 'record', label: '记录' }];
