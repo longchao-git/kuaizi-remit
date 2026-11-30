@@ -342,6 +342,14 @@
         <RemitEmptyState v-else title="没有匹配的可用国家或区号" />
       </view>
     </view>
+    <RemitChoiceSheet
+      v-if="couponChoiceOpen"
+      title="选择优惠券"
+      :options="couponChoices"
+      :selected="coupon"
+      @select="selectCouponChoice"
+      @close="closeCouponChoice"
+    />
   </view>
 </template>
 
@@ -356,6 +364,7 @@ import { getErrorMessage } from "@/shared/utils/error";
 import RemitPrototype from "./RemitPrototype.vue";
 import RemitLocalSession from "./RemitLocalSession.vue";
 import RemitEmptyState from "./RemitEmptyState.vue";
+import RemitChoiceSheet from "./RemitChoiceSheet.vue";
 import { screens } from "./prototypeScreens";
 import { createIdentityNotification, createOrderNotification, notifications, orders } from "./previewContent";
 import {
@@ -442,6 +451,14 @@ const initialAccounts = ["微信收款", "中国银行 · 2198", "招商银行 �
 const accounts = ref([...initialAccounts]);
 const coupon = ref<"first" | "code" | "none">("first");
 const usedCoupons = ref(new Set<"first" | "code">());
+const couponChoiceOpen = ref(false);
+const couponChoices = computed(() => {
+  const options = [
+    { value: "first", label: "使用新用户优惠券" },
+    { value: "code", label: "输入演示优惠码" },
+  ] as const;
+  return options.filter((option) => !usedCoupons.value.has(option.value));
+});
 const couponLabel = computed(() => ({
   first: "新用户优惠券",
   code: "演示手续费半价券",
@@ -608,22 +625,26 @@ function openCountryPicker() {
 }
 
 function chooseCoupon() {
-  const options: Array<{ label: string; select: () => void }> = [];
-  if (!usedCoupons.value.has("first")) {
-    options.push({ label: "使用新用户优惠券", select: () => { coupon.value = "first"; } });
-  }
-  if (!usedCoupons.value.has("code")) {
-    options.push({ label: "输入演示优惠码", select: redeemCoupon });
-  }
-  if (!options.length) {
+  if (!couponChoices.value.length) {
     uni.showToast({ title: "暂无可用优惠券", icon: "none" });
     return;
   }
-  uni.showActionSheet({
-    itemList: options.map((option) => option.label),
-    success: ({ tapIndex }) => options[tapIndex]?.select(),
-    fail: ({ errMsg }) => { if (errMsg.includes("cancel")) coupon.value = "none"; },
-  });
+  couponChoiceOpen.value = true;
+}
+
+function selectCouponChoice(value: string) {
+  if (!couponChoiceOpen.value || !couponChoices.value.some((option) => option.value === value)) return;
+  couponChoiceOpen.value = false;
+  if (value === "first") {
+    coupon.value = "first";
+  } else if (value === "code") {
+    redeemCoupon();
+  }
+}
+
+function closeCouponChoice() {
+  couponChoiceOpen.value = false;
+  coupon.value = "none";
 }
 
 function redeemCoupon() {
@@ -928,6 +949,10 @@ onBackPress(() => {
   }
   if (countryOpen.value) {
     closeSheet();
+    return true;
+  }
+  if (couponChoiceOpen.value) {
+    closeCouponChoice();
     return true;
   }
   if (screen.value === 2 || screen.value === 6) return false;

@@ -189,7 +189,7 @@
     />
     <RemitTickets v-else-if="noticeTicket" :key="noticeTicket"
       :ticket-id="noticeTicket" :page-visible="props.pageVisible" @expired="expire" />
-    <RemitKyc v-else-if="kycOpen" v-show="!chatOpen" class="session-content" :page-visible="props.pageVisible && !chatOpen"
+    <RemitKyc v-else-if="kycOpen" v-show="!chatOpen" ref="kycView" class="session-content" :page-visible="props.pageVisible && !chatOpen"
       @expired="expire" @home="leaveKycForHome" @support="chatOpen = true" />
     <view v-else-if="settingsOpen" class="body account-content settings-content session-content">
       <text class="account-section-title">账户与安全</text>
@@ -294,7 +294,8 @@
               <text>{{ payoutMethod === 'bank' ? '银行卡收款' : '微信收款' }}</text>
               <text class="muted block">人民币到账方式</text>
             </view>
-            <button class="inline-action accent" hover-class="none" :disabled="busy" @tap="changePayoutMethod">更换</button>
+            <button class="inline-action accent" role="button" tabindex="0" hover-class="none"
+              :disabled="busy" @tap="openPayoutMethodChoice">更换</button>
           </view>
         </view>
 
@@ -386,6 +387,14 @@
       @claim="claimHomeOffer"
       @dismiss="dismissHomeOffer"
     />
+    <RemitChoiceSheet
+      v-if="onHome && payoutMethodChoiceOpen"
+      title="人民币到账方式"
+      :options="payoutMethods"
+      :selected="payoutMethod"
+      @select="selectPayoutMethod"
+      @close="payoutMethodChoiceOpen = false"
+    />
   </view>
 </template>
 
@@ -409,6 +418,7 @@ import RemitTickets from './RemitTickets.vue';
 import RemitKyc from './RemitKyc.vue';
 import RemitPayoutAccounts from './RemitPayoutAccounts.vue';
 import RemitEmptyState from './RemitEmptyState.vue';
+import RemitChoiceSheet from './RemitChoiceSheet.vue';
 import { listPayoutAccounts, type PayoutAccount } from './payoutAccounts';
 import type { MemberCoupon } from './memberCoupon';
 import { declarationError, emptyDeclaration, fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';
@@ -461,7 +471,12 @@ const paymentOptions = [
 ] as const;
 const paymentMethod = ref<QuoteEstimate['payment_method']>('sepa');
 const paymentEditor = ref<QuoteEstimate['payment_method']>();
-const payoutMethod = ref<'bank' | 'wechat'>('bank');
+const payoutMethods = [
+  { label: '银行卡收款', value: 'bank' },
+  { label: '微信收款', value: 'wechat' },
+] as const;
+const payoutMethod = ref<(typeof payoutMethods)[number]['value']>('bank');
+const payoutMethodChoiceOpen = ref(false);
 const quote = ref<QuoteEstimate>();
 const quoteExpired = ref(false);
 const paymentComparison = computed(() => paymentOptions.map((method) => {
@@ -517,6 +532,7 @@ const materialTarget = ref<string>();
 const orderDetail = ref(false);
 const returnOrder = ref<string>();
 const orderView = ref<InstanceType<typeof RemitOrders>>();
+const kycView = ref<InstanceType<typeof RemitKyc>>();
 const visibleOrderView = computed(() => {
   if (chatOrdersOpen.value) return chatOrderView.value;
   if (!chatOpen.value && !materialTarget.value) return orderView.value;
@@ -543,6 +559,9 @@ const subPageOpen = computed(() =>
   || Boolean(confirmation.value || payoutSelection.value || paymentEditor.value || declarationEditor.value),
 );
 const onHome = computed(() => Boolean(member.value) && !subPageOpen.value && !profileOpen.value);
+watch(onHome, (active) => {
+  if (!active) payoutMethodChoiceOpen.value = false;
+});
 const inboxVisible = computed(() => inboxOpen.value && !ordersOpen.value && !noticeTicket.value && !materialTarget.value);
 useRemitLoading(() => quoting.value && (onHome.value || Boolean(paymentEditor.value)) && props.pageVisible);
 const onCouponHome = computed(() => onHome.value && props.pageVisible);
@@ -663,6 +682,10 @@ function leaveKycForHome() {
 }
 
 function back() {
+  if (payoutMethodChoiceOpen.value) {
+    payoutMethodChoiceOpen.value = false;
+    return;
+  }
   if ((settingsOpen.value || paymentEditor.value) && busy.value) return;
   if (paymentEditor.value || declarationEditor.value) {
     paymentEditor.value = undefined;
@@ -697,6 +720,7 @@ function back() {
   } else if (materialTarget.value) {
     if (!materialsView.value?.back()) closeMaterials();
   } else if (ordersOpen.value) {
+    if (orderView.value?.closeSimulationChoice()) return;
     if (inboxOpen.value) {
       ordersOpen.value = false;
       orderDetail.value = false;
@@ -709,7 +733,7 @@ function back() {
     inboxOpen.value = false;
     targetNotice.value = undefined;
   } else if (kycOpen.value) {
-    kycOpen.value = false;
+    if (!kycView.value?.closeProfileChoice()) kycOpen.value = false;
   } else if (settingsOpen.value) {
     settingsOpen.value = false;
     error.value = '';
@@ -925,6 +949,7 @@ function clearSession() {
   member.value = undefined;
   quote.value = undefined;
   paymentEditor.value = undefined;
+  payoutMethodChoiceOpen.value = false;
   declaration.value = emptyDeclaration();
   declarationEditor.value = undefined;
   payoutSelection.value = undefined;
@@ -1060,22 +1085,18 @@ function continueQuote() {
   return estimate();
 }
 
-function choosePayout(labels: string[]): Promise<number | undefined> {
-  return new Promise(resolve => uni.showActionSheet({
-    itemList: labels,
-    success: ({ tapIndex }) => resolve(tapIndex),
-    fail: () => resolve(undefined),
-  }));
+function openPayoutMethodChoice() {
+  if (busy.value) return;
+  uni.hideKeyboard();
+  payoutMethodChoiceOpen.value = true;
 }
 
-async function changePayoutMethod() {
-  const methods = [
-    { label: '银行卡收款', value: 'bank' },
-    { label: '微信收款', value: 'wechat' },
-  ] as const;
-  const index = await choosePayout(methods.map(method => method.label));
-  const selected = index === undefined ? undefined : methods[index];
-  if (selected) payoutMethod.value = selected.value;
+function selectPayoutMethod(value: string) {
+  if (!payoutMethodChoiceOpen.value || busy.value) return;
+  const selected = payoutMethods.find(method => method.value === value);
+  if (!selected) return;
+  payoutMethod.value = selected.value;
+  payoutMethodChoiceOpen.value = false;
 }
 
 function openPaymentEditor() {

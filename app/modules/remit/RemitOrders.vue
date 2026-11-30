@@ -150,12 +150,20 @@
           <view v-if="!readOnly && detail.material_reference" class="order-actions">
             <button class="primary" :disabled="busy" @tap="$emit('material', detail.material_reference)">补充资料</button>
           </view>
-          <button v-if="!readOnly && detail.can_simulate" class="secondary" :disabled="busy" @tap="simulateOrder">
+          <button v-if="!readOnly && detail.can_simulate" class="secondary" role="button" tabindex="0"
+            :disabled="busy" @tap="openSimulationChoice">
             选择模拟状态
           </button>
         </view>
       </view>
     </RemitRefreshScroll>
+    <RemitChoiceSheet
+      v-if="simulationOrder && simulationOrder === detail?.reference && detail.can_simulate && !readOnly"
+      title="选择模拟状态"
+      :options="simulationSteps"
+      @select="simulateOrder"
+      @close="closeSimulationChoice"
+    />
 
     <RemitRefreshScroll v-if="!detailOnly" v-show="!detail" :refresh="reload">
       <view class="body order-list remit-scroll-body">
@@ -210,6 +218,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import RemitEmptyState from './RemitEmptyState.vue';
+import RemitChoiceSheet from './RemitChoiceSheet.vue';
 import RemitRefreshScroll from './RemitRefreshScroll.vue';
 import { useRemitLoading } from './useRemitLoading';
 import request, { UnauthorizedError } from '@/request/http';
@@ -292,6 +301,7 @@ type OrderFilter = (typeof filters)[number]['value'];
 const selectedFilter = ref<OrderFilter>('all');
 const items = ref<Order[]>([]);
 const detail = ref<Order>();
+const simulationOrder = ref<string>();
 const detailOpen = computed(() => Boolean(detail.value));
 const showOriginalQuote = ref(false);
 const showSentResult = ref(Boolean(props.initialOrder) && !props.detailOnly);
@@ -494,21 +504,29 @@ function continuePayment() {
   });
 }
 
-function simulateOrder() {
+function openSimulationChoice() {
   const order = detail.value;
   if (!order?.can_simulate || props.readOnly || busy.value) return;
-  uni.showActionSheet({
-    itemList: simulationSteps.map(step => step.label),
-    success: ({ tapIndex }) => {
-      const step = simulationSteps[tapIndex];
-      if (!step || detail.value?.reference !== order.reference) return;
-      void run(async () => {
-        const next = await request.post<Order>(`${path}/${order.reference}/refresh`, { simulation_step: step.value }, options);
-        if (!active || detail.value?.reference !== order.reference) return;
-        detail.value = next;
-        showSentResult.value = step.value === 'delivered';
-      });
-    },
+  simulationOrder.value = order.reference;
+}
+
+function closeSimulationChoice(): boolean {
+  if (!simulationOrder.value) return false;
+  simulationOrder.value = undefined;
+  return true;
+}
+
+function simulateOrder(value: string) {
+  const order = detail.value;
+  if (!order?.can_simulate || order.reference !== simulationOrder.value || props.readOnly || busy.value) return;
+  const step = simulationSteps.find(option => option.value === value);
+  if (!step) return;
+  closeSimulationChoice();
+  void run(async () => {
+    const next = await request.post<Order>(`${path}/${order.reference}/refresh`, { simulation_step: step.value }, options);
+    if (!active || detail.value?.reference !== order.reference) return;
+    detail.value = next;
+    showSentResult.value = step.value === 'delivered';
   });
 }
 
@@ -568,7 +586,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', visibilityChanged);
   // #endif
 });
-defineExpose({ back, detailOpen, detailTitle, usesFigmaSurface, hasWhiteHeader, showingSentResult, refreshStoredDetail });
+defineExpose({ back, closeSimulationChoice, detailOpen, detailTitle, usesFigmaSurface, hasWhiteHeader, showingSentResult, refreshStoredDetail });
 </script>
 
 <style scoped>

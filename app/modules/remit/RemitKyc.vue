@@ -49,9 +49,11 @@
       <input v-model="profile.first_name" placeholder="名" maxlength="64" :disabled="busy" />
       <input v-model="profile.last_name" placeholder="姓" maxlength="64" :disabled="busy" />
       <input v-model="profile.nationality" placeholder="国籍代码，如 CN" maxlength="2" :disabled="busy" />
-      <picker :range="documentTypes" range-key="label" :disabled="busy" @change="selectDocument">
-        <view class="profile-option">{{ documentTypes.find(item => item.value === profile.id_type)?.label ?? '请选择证件类型' }}</view>
-      </picker>
+      <button class="profile-option profile-select" role="button" tabindex="0" hover-class="none"
+        :disabled="busy" @tap="openProfileChoice('id_type')">
+        <text>{{ profileChoiceLabel('id_type') }}</text>
+        <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" aria-hidden="true" />
+      </button>
       <input v-model="profile.id_number" placeholder="证件号码" maxlength="64" :disabled="busy" />
       <picker mode="date" :value="profile.expiry_date" :start="status?.server_date" :disabled="busy" @change="profile.expiry_date = String($event.detail.value)">
         <view class="profile-option" :class="{ invalid: fieldErrors.expiry_date }">{{ profile.expiry_date || '证件有效期至' }}</view>
@@ -59,9 +61,11 @@
       <picker mode="date" :value="profile.birthday" :end="latestBirthday" :disabled="busy" @change="profile.birthday = String($event.detail.value)">
         <view class="profile-option" :class="{ invalid: fieldErrors.birthday }">{{ profile.birthday || '出生日期' }}</view>
       </picker>
-      <picker :range="genders" range-key="label" :disabled="busy" @change="selectGender">
-        <view class="profile-option">{{ genders.find(item => item.value === profile.gender)?.label ?? '请选择性别' }}</view>
-      </picker>
+      <button class="profile-option profile-select" role="button" tabindex="0" hover-class="none"
+        :disabled="busy" @tap="openProfileChoice('gender')">
+        <text>{{ profileChoiceLabel('gender') }}</text>
+        <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" aria-hidden="true" />
+      </button>
       <input v-model="profile.address.country" placeholder="居住国家代码，如 ES" maxlength="2" :disabled="busy" />
       <input v-model="profile.address.address_line1" placeholder="居住地址" maxlength="64" :disabled="busy" />
       <input v-model="profile.address.address_line2" placeholder="补充地址（选填）" maxlength="64" :disabled="busy" />
@@ -83,12 +87,21 @@
       <button v-if="heroTone !== 'success' || !status?.remittance_enabled"
         class="inline-action accent" :disabled="busy" @tap="refresh">{{ busy ? '处理中…' : '查询认证进度' }}</button>
     </view>
+    <RemitChoiceSheet
+      v-if="profileChoice && canEditProfile && profileOpen"
+      :title="profileChoices[profileChoice].title"
+      :options="profileChoices[profileChoice].options"
+      :selected="profile[profileChoice]"
+      @select="selectProfileChoice"
+      @close="closeProfileChoice"
+    />
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import request, { UnauthorizedError, ValidationError } from '@/request/http';
+import RemitChoiceSheet from './RemitChoiceSheet.vue';
 
 interface KycStatus {
   simulated?: boolean;
@@ -128,12 +141,22 @@ const newProfile = () => ({
   address: { country: '', address_line1: '', address_line2: '', post_code: '', city: '' },
 });
 const profile = reactive(newProfile());
-const documentTypes = [
-  { label: '身份证', value: 'national_id' },
-  { label: '护照', value: 'passport' },
-  { label: '居留许可', value: 'residence_permit' },
-];
-const genders = [{ label: '男', value: 'M' }, { label: '女', value: 'F' }];
+const profileChoices = {
+  id_type: {
+    title: '选择证件类型',
+    options: [
+      { label: '身份证', value: 'national_id' },
+      { label: '护照', value: 'passport' },
+      { label: '居留许可', value: 'residence_permit' },
+    ],
+  },
+  gender: {
+    title: '选择性别',
+    options: [{ label: '男', value: 'M' }, { label: '女', value: 'F' }],
+  },
+};
+type ProfileChoice = keyof typeof profileChoices;
+const profileChoice = ref<ProfileChoice>();
 const options = { handleUnauthorized: false };
 let active = true;
 let awaitingReturn = false;
@@ -257,12 +280,29 @@ function returnedFromBrowser() {
 }
 // #endif
 
-function selectDocument(event: { detail: { value: string | number } }) {
-  profile.id_type = documentTypes[Number(event.detail.value)]?.value ?? '';
+function profileChoiceLabel(field: ProfileChoice) {
+  const choice = profileChoices[field];
+  return choice.options.find(item => item.value === profile[field])?.label ?? `请${choice.title}`;
 }
 
-function selectGender(event: { detail: { value: string | number } }) {
-  profile.gender = genders[Number(event.detail.value)]?.value ?? '';
+function openProfileChoice(field: ProfileChoice) {
+  if (!canEditProfile.value || !profileOpen.value || busy.value) return;
+  uni.hideKeyboard();
+  profileChoice.value = field;
+}
+
+function closeProfileChoice(): boolean {
+  if (!profileChoice.value) return false;
+  profileChoice.value = undefined;
+  return true;
+}
+
+function selectProfileChoice(value: string) {
+  const field = profileChoice.value;
+  if (!field || !canEditProfile.value || busy.value) return;
+  if (!profileChoices[field].options.some(option => option.value === value)) return;
+  profile[field] = value;
+  closeProfileChoice();
 }
 
 function useExampleProfile() {
@@ -314,6 +354,7 @@ function submitProfile() {
 
 watch(canEditProfile, (allowed) => {
   if (!allowed) {
+    closeProfileChoice();
     profileOpen.value = false;
     fieldErrors.value = {};
     Object.assign(profile, newProfile());
@@ -339,6 +380,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', returnedFromBrowser);
   // #endif
 });
+defineExpose({ closeProfileChoice });
 </script>
 
 <style scoped>
@@ -461,5 +503,17 @@ onUnmounted(() => {
   padding: 16rpx;
   border: 1rpx solid #e1e1e7;
   border-radius: 14rpx;
+}
+.profile-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  width: 100%;
+  background: #fff;
+  color: inherit;
+  font-size: inherit;
+  line-height: 1.4;
+  text-align: left;
 }
 </style>
