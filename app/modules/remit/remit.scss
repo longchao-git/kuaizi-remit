@@ -710,9 +710,6 @@
       border-radius: 26rpx;
     }
   }
-  &.remit-home .tabs {
-    padding-bottom: max(50rpx, calc(12rpx + env(safe-area-inset-bottom)));
-  }
   .quote-label {
     font-weight: 600;
     font-size: 26rpx;
@@ -821,7 +818,7 @@
     background: #fff;
     display: flex;
     justify-content: space-around;
-    padding: 16rpx 0 calc(12rpx + env(safe-area-inset-bottom));
+    padding: 16rpx 0 max(50rpx, calc(12rpx + env(safe-area-inset-bottom, 0rpx)));
     margin-top: auto;
   }
   .tab {

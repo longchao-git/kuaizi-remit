@@ -1729,11 +1729,11 @@ onMounted(() => {
   z-index: 1;
   flex-shrink: 0;
   background: #fff;
-  border-top: 1rpx solid #e7e7ef;
 }
 .session-bottom .quote-footer {
   position: relative;
   padding-bottom: 16rpx;
+  border-top: 1rpx solid #e7e7ef;
 }
 .quote-feedback {
   position: absolute;
