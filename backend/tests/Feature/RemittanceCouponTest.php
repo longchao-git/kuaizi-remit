@@ -23,7 +23,11 @@ final class RemittanceCouponTest extends TestCase
         $this->app->make(RemittanceRuleRepository::class)->save('quote', [
             'base_fee_minor' => 599,
             'first_order_free' => true,
-            'payment' => ['card' => ['basis_points' => 80]],
+            'payment' => [
+                'card' => ['basis_points' => 80],
+                'sepa' => ['basis_points' => 0],
+                'applePay' => ['basis_points' => 65],
+            ],
             'eta' => ['bank' => ['threshold_minor' => 100_000, 'below' => '较快', 'at_or_above' => '标准']],
         ]);
         $staff = User::factory()->create(['is_platform_staff' => true]);
@@ -49,7 +53,10 @@ final class RemittanceCouponTest extends TestCase
         $quote['coupon_id'] = (int) $issued['id'];
         $this->postJson('/api/app/remittance/quotes', $quote)->assertOk()
             ->assertJsonPath('data.discount_minor', 300)->assertJsonPath('data.channel_fee_minor', 800)
-            ->assertJsonPath('data.total_payable_minor', 101099)->assertJsonPath('data.can_submit', false);
+            ->assertJsonPath('data.total_payable_minor', 101099)->assertJsonPath('data.can_submit', false)
+            ->assertJsonPath('data.payment_options.card.total_payable_minor', 101099)
+            ->assertJsonPath('data.payment_options.sepa.total_payable_minor', 100299)
+            ->assertJsonPath('data.payment_options.applePay.total_payable_minor', 100949);
         $this->getJson('/api/app/coupons')->assertJsonPath('data.total', 1)->assertJsonPath('data.list.0.status', 'available');
 
         $this->app['auth']->forgetGuards();

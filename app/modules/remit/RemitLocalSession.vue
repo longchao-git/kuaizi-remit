@@ -63,8 +63,10 @@
     <view v-else-if="paymentEditor" class="payout-selection payment-editor session-content">
       <view class="payout-selection-content">
         <view class="payout-selection-options" role="group" aria-label="付款方式">
-          <button v-for="method in paymentOptions" :key="method.value" class="card payout-selection-option"
+          <button
+            v-for="method in paymentComparison" :key="method.value" class="card payout-selection-option"
             :class="{ 'is-selected': paymentEditor === method.value }" :aria-pressed="paymentEditor === method.value"
+            :disabled="busy"
             @tap="paymentEditor = method.value"
           >
             <view class="payout-selection-icon" aria-hidden="true">
@@ -73,18 +75,23 @@
             </view>
             <view class="payout-selection-label">
               <text class="block">{{ method.label }}</text>
-              <text class="selection-detail">
-                {{ quote && quote.payment_method === method.value
-                  ? '付款通道费 €' + formatAmount(quote.channel_fee_minor) + ' · 合计 €' + formatAmount(quote.total_payable_minor)
-                  : '获取报价后显示通道费' }}
-              </text>
+              <view v-if="method.charges" class="selection-detail payment-charges">
+                <text>通道费 €{{ formatAmount(method.charges.channel_fee_minor) }}</text>
+                <text>{{ method.estimated ? '预计合计' : '合计' }} €{{ formatAmount(method.charges.total_payable_minor) }}</text>
+              </view>
+              <text v-else class="selection-detail">报价后显示费用</text>
             </view>
             <view class="payout-selection-mark" aria-hidden="true" />
           </button>
         </view>
-        <text class="selection-caution payment-caution">{{ quote?.payment_notice || '付款通道费和合计支付金额以所选方式的报价为准。' }}</text>
+        <text class="selection-caution payment-caution">{{ paymentCaution }}</text>
       </view>
-      <view class="footer"><button class="primary" @tap="savePaymentMethod">使用此付款方式</button></view>
+      <view class="footer">
+        <text v-if="error" class="hint offer" role="alert">{{ error }}</text>
+        <button class="primary" :disabled="busy" @tap="savePaymentMethod">
+          {{ quote && paymentEditor !== paymentMethod ? '确认并重新报价' : '使用此付款方式' }}
+        </button>
+      </view>
     </view>
     <view v-else-if="declarationEditor" class="payout-selection declaration-editor session-content">
       <view class="payout-selection-content">
@@ -170,7 +177,7 @@
       :page-visible="props.pageVisible"
       @confirm="submitOrder"
       @account="confirmOrder(confirmation.quote)"
-      @payment="paymentEditor = confirmation.quote.payment_method"
+      @payment="openPaymentEditor"
     />
     <RemitCoupons v-else-if="couponsOpen" :page-visible="props.pageVisible"
       @select="selectCoupon" @expired="expire" />
@@ -312,7 +319,7 @@
         </view>
 
         <view class="card home-quote-options">
-          <button class="line home-quote-option" hover-class="none" :disabled="busy" @tap="paymentEditor = paymentMethod">
+          <button class="line home-quote-option" hover-class="none" :disabled="busy" @tap="openPaymentEditor">
             <text class="quote-label">付款方式</text>
             <text>{{ paymentOptions.find(method => method.value === paymentMethod)?.label }}</text>
             <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
@@ -408,7 +415,12 @@ import { declarationError, emptyDeclaration, fundSources, transferPurposes, type
 import { pendingNotice, syncMemberPush } from './memberPush';
 import { useRemitLoading } from './useRemitLoading';
 
-interface QuoteEstimate {
+interface PaymentCharges {
+  channel_fee_minor: number;
+  total_payable_minor: number;
+}
+
+interface QuoteEstimate extends PaymentCharges {
   record_no: string;
   principal_minor: number;
   payment_method: 'sepa' | 'applePay' | 'card';
@@ -421,8 +433,7 @@ interface QuoteEstimate {
   rate_ten_thousandths: number;
   base_fee_minor: number;
   discount_minor: number;
-  channel_fee_minor: number;
-  total_payable_minor: number;
+  payment_options?: Partial<Record<QuoteEstimate['payment_method'], PaymentCharges>>;
   eta: string;
   payment_notice: string;
 }
@@ -453,6 +464,22 @@ const paymentEditor = ref<QuoteEstimate['payment_method']>();
 const payoutMethod = ref<'bank' | 'wechat'>('bank');
 const quote = ref<QuoteEstimate>();
 const quoteExpired = ref(false);
+const paymentComparison = computed(() => paymentOptions.map((method) => {
+  const result = quote.value;
+  const quoted = result?.payment_method === method.value;
+  return {
+    ...method,
+    charges: quoted ? result : result?.payment_options?.[method.value],
+    estimated: !quoted || quoteExpired.value || !result?.can_submit,
+  };
+}));
+const paymentCaution = computed(() => {
+  const result = quote.value;
+  if (!quoteExpired.value && result?.payment_method === paymentEditor.value && result?.payment_notice) {
+    return result.payment_notice;
+  }
+  return '换用其他付款方式时会重新报价。';
+});
 const quoteActionLabel = computed(() => {
   if (!quote.value) return '获取汇款报价';
   return quote.value.can_submit && !quoteExpired.value ? '开始汇款' : '重新报价';
@@ -517,7 +544,7 @@ const subPageOpen = computed(() =>
 );
 const onHome = computed(() => Boolean(member.value) && !subPageOpen.value && !profileOpen.value);
 const inboxVisible = computed(() => inboxOpen.value && !ordersOpen.value && !noticeTicket.value && !materialTarget.value);
-useRemitLoading(() => quoting.value && onHome.value && props.pageVisible);
+useRemitLoading(() => quoting.value && (onHome.value || Boolean(paymentEditor.value)) && props.pageVisible);
 const onCouponHome = computed(() => onHome.value && props.pageVisible);
 const showAccountSummary = computed(() => Boolean(member.value) && profileOpen.value && !subPageOpen.value && props.pageVisible);
 const onOrderTab = computed(() => ordersOpen.value && !chatOpen.value && !inboxOpen.value && !orderDetail.value && !materialTarget.value);
@@ -546,7 +573,7 @@ const pageTitle = computed(() => {
   if (declarationEditor.value) return '补充汇款信息';
   if (payoutSelection.value || payoutAccountsOpen.value) return '人民币到账方式';
   if (confirmation.value) {
-    return '确认并付款';
+    return confirmation.value.quote.simulated ? '确认模拟汇款' : '确认并付款';
   }
   if (chatOrdersOpen.value) {
     return supportOrder.value || chatOrderView.value?.detailOpen ? chatOrderView.value?.detailTitle ?? '订单详情' : '汇款订单';
@@ -636,7 +663,7 @@ function leaveKycForHome() {
 }
 
 function back() {
-  if (settingsOpen.value && busy.value) return;
+  if ((settingsOpen.value || paymentEditor.value) && busy.value) return;
   if (paymentEditor.value || declarationEditor.value) {
     paymentEditor.value = undefined;
     declarationEditor.value = undefined;
@@ -986,33 +1013,41 @@ function confirmClosure() {
   });
 }
 
+async function requestQuote(method: QuoteEstimate['payment_method']) {
+  const match = /^(\d{1,9})(?:\.(\d{0,2}))?$/.exec(amount.value);
+  const principal = match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : 0;
+  if (principal < 10_000 || principal > 99_999_999_900) {
+    throw new Error('请输入有效金额，最低 €100，最多两位小数。');
+  }
+  quoting.value = true;
+  try {
+    const result = await request.post<QuoteEstimate>('app/remittance/quotes', {
+      principal_minor: principal,
+      payment_method: method,
+      payout_method: payoutMethod.value,
+      coupon_id: selectedCoupon.value ? Number(selectedCoupon.value.id) : null,
+    }, { handleUnauthorized: false });
+    if (result.payment_method !== method || (result.mode === 'local_estimate' && result.can_submit)
+      || (result.mode === 'locked' && !result.expires_at)) {
+      throw new Error('暂时无法显示报价，请稍后重试。');
+    }
+    return result;
+  } finally {
+    quoting.value = false;
+  }
+}
+
 function estimate() {
   return perform(async () => {
-    const match = /^(\d{1,9})(?:\.(\d{0,2}))?$/.exec(amount.value);
-    const principal = match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : 0;
-    if (principal < 10_000 || principal > 99_999_999_900) {
-      quote.value = undefined;
-      throw new Error('请输入有效金额，最低 €100，最多两位小数。');
-    }
     const revision = quoteRevision;
-    quoting.value = true;
     try {
-      const result = await request.post<QuoteEstimate>('app/remittance/quotes', {
-        principal_minor: principal,
-        payment_method: paymentMethod.value,
-        payout_method: payoutMethod.value,
-        coupon_id: selectedCoupon.value ? Number(selectedCoupon.value.id) : null,
-      }, { handleUnauthorized: false });
-      if (revision !== quoteRevision) return;
-      if ((result.mode === 'local_estimate' && result.can_submit) || (result.mode === 'locked' && !result.expires_at)) {
-        throw new Error('暂时无法显示报价，请稍后重试。');
+      const result = await requestQuote(paymentMethod.value);
+      if (revision === quoteRevision && member.value) {
+        quote.value = result;
       }
-      quote.value = result;
     } catch (reason) {
       if (revision === quoteRevision) quote.value = undefined;
       throw reason;
-    } finally {
-      quoting.value = false;
     }
   });
 }
@@ -1043,10 +1078,33 @@ async function changePayoutMethod() {
   if (selected) payoutMethod.value = selected.value;
 }
 
+function openPaymentEditor() {
+  error.value = '';
+  paymentEditor.value = paymentMethod.value;
+}
+
 function savePaymentMethod() {
-  if (!paymentEditor.value) return;
-  paymentMethod.value = paymentEditor.value;
-  paymentEditor.value = undefined;
+  const method = paymentEditor.value;
+  if (!method || busy.value) return;
+  if (!quote.value || method === paymentMethod.value) {
+    paymentMethod.value = method;
+    paymentEditor.value = undefined;
+    error.value = '';
+    return;
+  }
+  return perform(async () => {
+    const revision = quoteRevision;
+    const previous = confirmation.value;
+    const result = await requestQuote(method);
+    if (revision !== quoteRevision || !member.value || paymentEditor.value !== method) return;
+
+    paymentMethod.value = method;
+    quote.value = result;
+    if (previous && result.can_submit && !quoteExpired.value) {
+      confirmation.value = { ...previous, quote: result };
+    }
+    paymentEditor.value = undefined;
+  });
 }
 
 function openDeclaration(locked?: QuoteEstimate) {
@@ -1281,6 +1339,12 @@ onMounted(() => {
   color: #6d7180;
   font-size: 22rpx;
   font-weight: 400;
+}
+.payment-charges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2rpx 14rpx;
+  line-height: 1.5;
 }
 .selection-caution {
   display: flex;

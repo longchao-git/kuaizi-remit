@@ -77,7 +77,11 @@ final class MemberQuoteService
         }
 
         $quote = $this->rules->calculate(
-            $input, $rate, discountBps: $coupon?->discount_bps ?? 0, testSimulation: $scope === RemittanceChannels::TEST_SMS,
+            $input,
+            $rate,
+            discountBps: $coupon?->discount_bps ?? 0,
+            testSimulation: $scope === RemittanceChannels::TEST_SMS,
+            includePaymentOptions: true,
         );
         if ($quote->isFail()) {
             $message = $quote->getMsg() === '请先配置汇款规则' ? '汇款规则尚未配置。' : '当前无法获取有效汇率，请稍后再试。';
@@ -85,8 +89,11 @@ final class MemberQuoteService
             return Result::fail($message, ErrorCode::QUOTE_UNAVAILABLE);
         }
 
+        $selected = $quote->getData();
+        $paymentOptions = $selected['payment_options'];
+        unset($selected['payment_options']);
         $record = $this->records->record($member, [
-            ...$quote->getData(),
+            ...$selected,
             'payment_method' => $input['payment_method'],
             'payout_method' => $input['payout_method'],
             'mode' => $locked === null ? 'local_estimate' : 'locked',
@@ -100,6 +107,7 @@ final class MemberQuoteService
 
         return Result::success([
             ...$clientQuote,
+            'payment_options' => (object) $paymentOptions,
             ...(RemittanceChannels::isSimulated($scope) ? ['simulated' => true] : []),
             'record_no' => $record->reference,
         ]);

@@ -24,24 +24,39 @@ class MemberQuoteTest extends TestCase
         $this->freezeTime();
         $this->app->make(RemittanceRuleRepository::class)->save('quote', [
             'base_fee_minor' => 599, 'first_order_free' => false,
-            'payment' => ['card' => ['basis_points' => 80]],
+            'payment' => [
+                'card' => ['basis_points' => 80],
+                'applePay' => ['basis_points' => 125],
+            ],
             'eta' => ['bank' => ['threshold_minor' => 100_000, 'below' => '较快', 'at_or_above' => '标准']],
         ]);
         $member = User::factory()->create();
         $this->withToken($member->createToken('member')->plainTextToken);
-        $this->app->instance(YabandRateLock::class, new class implements YabandRateLock
+        $adapter = new class implements YabandRateLock
         {
+            public array $methods = [];
+
             public function lock(int $member, array $request): array
             {
+                $this->methods[] = $request['payment_method'];
+
                 return ['reference' => 'upstream-lock', 'expires_at' => now()->addMinutes(2)->timestamp, 'rate_ten_thousandths' => 80540];
             }
-        });
+        };
+        $this->app->instance(YabandRateLock::class, $adapter);
         $record = $this->postJson(self::PATH, self::INPUT)->assertOk()->assertJsonPath('data.can_submit', true)
             ->assertJsonPath('data.mode', 'locked')->assertJsonPath('data.expires_at', now()->addMinutes(2)->timestamp)
+            ->assertJsonPath('data.payment_options.card.total_payable_minor', 101_399)
+            ->assertJsonPath('data.payment_options.applePay.channel_fee_minor', 1250)
+            ->assertJsonPath('data.payment_options.applePay.total_payable_minor', 101_849)
+            ->assertJsonMissingPath('data.payment_options.sepa')
             ->assertJsonMissingPath('data.provider_lock_reference')->json('data.record_no');
+        $this->assertSame(['card'], $adapter->methods);
+        $this->assertDatabaseCount('remittance_quote_records', 1);
         $this->putJson('/api/app/remittance/drafts/'.$record)->assertNotFound();
         $saved = app(RemittanceQuoteRecordRepository::class)->findByReference($record);
         $this->assertSame('upstream-lock', $saved->snapshot['provider_lock_reference']);
+        $this->assertArrayNotHasKey('payment_options', $saved->snapshot);
     }
 
     public function test_quote_requires_a_member_token_and_fails_closed_without_test_configuration(): void

@@ -27,7 +27,6 @@ final class QuoteCalculator
             throw new InvalidArgumentException('报价金额、汇率或规则无效。');
         }
 
-        $channelFee = intdiv($principalMinor * $channelFeeBasisPoints + 5_000, 10_000);
         $payout = intdiv($principalMinor * $rateTenThousandths + 5_000, 10_000);
         $feePercent = rtrim(rtrim(number_format($channelFeeBasisPoints / 100, 2, '.', ''), '0'), '.');
 
@@ -40,10 +39,20 @@ final class QuoteCalculator
             'base_fee_minor' => $baseFeeMinor,
             'discount_minor' => $discountMinor,
             'channel_fee_basis_points' => $channelFeeBasisPoints,
-            'channel_fee_minor' => $channelFee,
-            'total_payable_minor' => $principalMinor + $baseFeeMinor - $discountMinor + $channelFee,
+            ...$this->paymentCharges($principalMinor, $baseFeeMinor, $discountMinor, $channelFeeBasisPoints),
             'eta' => $principalMinor < $etaThresholdMinor ? $etaBelow : $etaAtOrAbove,
             'payment_notice' => str_replace('{费率}', $feePercent.'%', $paymentNotice),
+        ];
+    }
+
+    /** 根据已校验的本金、费用和费率计算欧元通道费和合计。 */
+    public function paymentCharges(int $principalMinor, int $baseFeeMinor, int $discountMinor, int $channelFeeBasisPoints): array
+    {
+        $channelFee = intdiv($principalMinor * $channelFeeBasisPoints + 5_000, 10_000);
+
+        return [
+            'channel_fee_minor' => $channelFee,
+            'total_payable_minor' => $principalMinor + $baseFeeMinor - $discountMinor + $channelFee,
         ];
     }
 }

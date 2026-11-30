@@ -173,7 +173,10 @@ final class TestSmsLoginTest extends TestCase
         $this->getJson('/api/app/remittance/payout-accounts?payout_method=wechat')->assertOk()
             ->assertJsonPath('data.0.label', '模拟本人微信 · 0000');
         $this->postJson('/app/remittance/quotes', ['principal_minor' => 10_000, 'payment_method' => 'applePay', 'payout_method' => 'wechat'])
-            ->assertOk()->assertJsonPath('data.simulated', true)->assertJsonPath('data.total_payable_minor', 10_379);
+            ->assertOk()->assertJsonPath('data.simulated', true)->assertJsonPath('data.total_payable_minor', 10_379)
+            ->assertJsonPath('data.payment_options.sepa.total_payable_minor', 10_299)
+            ->assertJsonPath('data.payment_options.applePay.total_payable_minor', 10_379)
+            ->assertJsonPath('data.payment_options.card.channel_fee_minor', 80);
         $quote = $this->postJson('/app/remittance/quotes', ['principal_minor' => 10_000, 'payment_method' => 'card', 'payout_method' => 'bank'])
             ->assertOk()->assertJsonPath('data.simulated', true)->assertJsonPath('data.can_submit', true)->json('data.record_no');
         $reference = $this->postJson('/api/app/remittance/orders', [
@@ -199,6 +202,13 @@ final class TestSmsLoginTest extends TestCase
         $this->postJson($path.'/refresh', ['simulation_step' => 'refunding'])->assertJsonPath('data.status_label', '退款处理中');
         $this->postJson($path.'/refresh', ['simulation_step' => 'refunded'])->assertJsonPath('data.status_label', '已退款');
         $this->getJson('/app/remittance/orders?status=refund')->assertJsonPath('data.list.0.simulated', true);
+        foreach (['已确认收到汇款付款', '汇款已下发', '汇款订单已退款'] as $title) {
+            $this->assertDatabaseHas('member_notifications', [
+                'order_reference' => $reference,
+                'title' => '模拟 · '.$title,
+                'body' => '测试订单没有资金变动。订单编号 '.$reference,
+            ]);
+        }
         config(['yaband_remit.environment' => 'production']);
         $this->postJson($path.'/refresh', ['simulation_step' => 'paid'])->assertForbidden();
         $this->getJson($path)->assertJsonPath('data.status_label', '已退款');

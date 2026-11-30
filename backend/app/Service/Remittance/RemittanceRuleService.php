@@ -147,8 +147,14 @@ final class RemittanceRuleService
     }
 
     /** 使用服务器汇率计算报价。固定码测试账号使用独立的演示费率和时效。 */
-    public function calculate(array $input, int $rate, bool $simulateFirstOrder = false, int $discountBps = 0, bool $testSimulation = false): Result
-    {
+    public function calculate(
+        array $input,
+        int $rate,
+        bool $simulateFirstOrder = false,
+        int $discountBps = 0,
+        bool $testSimulation = false,
+        bool $includePaymentOptions = false,
+    ): Result {
         $rule = $testSimulation ? null : $this->rules->findByKey('quote');
         if (! $testSimulation && $rule === null) {
             return Result::fail('请先配置汇款规则', 409);
@@ -186,11 +192,32 @@ final class RemittanceRuleService
             }
         }
 
+        if ($includePaymentOptions) {
+            $quote['payment_options'] = $this->paymentOptions($quote, $settings['payment']);
+        }
+
         return Result::success([
             ...$quote,
             'source_rate_ten_thousandths' => $rate,
             'spread_basis_points' => $spread,
             'rule_revision_id' => $rule?->revision_id === null ? null : (string) $rule->revision_id,
         ]);
+    }
+
+    /** 比较同一规则版本及优惠下的费用。历史配置没有费率的选项不生成估算。 */
+    private function paymentOptions(array $quote, array $payment): array
+    {
+        $options = [];
+        foreach (['sepa', 'applePay', 'card'] as $method) {
+            $basisPoints = $payment[$method]['basis_points'] ?? null;
+            if (! is_int($basisPoints) || $basisPoints < 0 || $basisPoints > 10_000) {
+                continue;
+            }
+            $options[$method] = $this->calculator->paymentCharges(
+                $quote['principal_minor'], $quote['base_fee_minor'], $quote['discount_minor'], $basisPoints,
+            );
+        }
+
+        return $options;
     }
 }

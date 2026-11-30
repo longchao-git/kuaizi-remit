@@ -265,9 +265,11 @@ final class RemittanceOrderService
                 }
             }
             if ($title !== null) {
+                $simulated = RemittanceChannels::isSimulated($order->channel_scope ?? '');
                 $notice = $this->notices->send((int) $order->member_id, null, [
-                    'request_id' => (string) Str::uuid(), 'title' => $title,
-                    'body' => '请在汇款订单查看详情。订单编号 '.$order->reference,
+                    'request_id' => (string) Str::uuid(),
+                    'title' => $simulated ? '模拟 · '.$title : $title,
+                    'body' => ($simulated ? '测试订单没有资金变动。' : '请在汇款订单查看详情。').'订单编号 '.$order->reference,
                     'order_reference' => $order->reference,
                 ], broadcast: false);
                 if ($notice->isFail()) {

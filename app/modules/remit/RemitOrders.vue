@@ -10,8 +10,8 @@
               <view class="order-stage-symbol" aria-hidden="true">
                 <image src="/static/remit/status-refresh.svg" mode="aspectFit" />
               </view>
-              <text class="heading">正在确认你的付款</text>
-              <text class="order-meta">系统正在核对本笔订单的付款信息</text>
+              <text class="heading">{{ detail.simulated ? '模拟付款核验中' : '正在确认你的付款' }}</text>
+              <text class="order-meta">{{ detail.simulated ? '此状态用于演示付款核验' : '系统正在核对本笔订单的付款信息' }}</text>
             </view>
             <view class="card order-breakdown payment-check-card">
               <view class="line"><text>订单号</text><text>{{ detail.reference }}</text></view>
@@ -20,9 +20,9 @@
               </view>
               <view class="line"><text>下单时间</text><text>{{ formatRemitTimestamp(detail.created_at) }}</text></view>
             </view>
-            <text class="progress-notice">请勿重复付款。如需核验付款凭证，可联系筷子闪汇客服。</text>
+            <text v-if="!detail.simulated" class="progress-notice">请勿重复付款。如需核验付款凭证，可联系筷子闪汇客服。</text>
             <view v-if="!readOnly" class="order-actions progress-actions">
-              <button v-if="detail.payment_url" class="primary" :disabled="busy" @tap="continuePayment">继续付款</button>
+              <button v-if="!detail.simulated && detail.payment_url" class="primary" :disabled="busy" @tap="continuePayment">继续付款</button>
               <button class="secondary progress-home" @tap="$emit('remit')">返回首页</button>
               <button class="secondary" @tap="$emit('support', detail.reference)">联系客服</button>
             </view>
@@ -34,12 +34,12 @@
               <text class="order-meta">{{ detail.quote ? '报价到账金额' : '汇款本金' }}</text>
             </view>
             <view class="card order-progress" aria-label="汇款进度">
-              <view v-for="(step, index) in processingSteps" :key="step" class="order-progress-step" :class="{ 'is-current': index === 2 }">
+                <view v-for="(step, index) in processingSteps" :key="step" class="order-progress-step" :class="{ 'is-current': index === 2 }">
                 <view class="order-progress-mark" :class="{ 'is-done': index < 2 }" aria-hidden="true" />
                 <view>
                   <text class="block">{{ step }}</text>
                   <text v-if="index === 0" class="order-meta">{{ formatRemitTimestamp(detail.created_at, 'time') }}</text>
-                  <text v-else-if="index === 1" class="order-meta">付款已确认</text>
+                  <text v-else-if="index === 1" class="order-meta">{{ detail.simulated ? '模拟核验已完成' : '付款已确认' }}</text>
                   <text v-else-if="index === 2" class="order-meta">正在处理</text>
                   <text v-else-if="index === 3" class="order-meta">等待处理</text>
                 </view>
@@ -73,7 +73,9 @@
                 <view class="line"><text>合计支付</text><text>€{{ formatAmount(detail.quote.total_payable_minor) }}</text></view>
               </template>
             </view>
-            <text class="progress-notice sent-notice">汇款已下发，实际到账请以收款账户记录为准。</text>
+            <text class="progress-notice sent-notice">
+              {{ detail.simulated ? '模拟下发完成，收款账户不会收到资金。' : '汇款已下发，实际到账请以收款账户记录为准。' }}
+            </text>
             <view class="order-actions progress-actions">
               <button v-if="!readOnly" class="primary" @tap="$emit('remit')">再次汇款</button>
               <button class="secondary" @tap="showSentResult = false">查看订单详情</button>
@@ -85,7 +87,7 @@
                 <view v-if="refundStatus === 'complete'" class="refund-tick" />
                 <image v-else src="/static/remit/status-refund.svg" mode="aspectFit" />
               </view>
-              <text v-if="refundStatus === 'complete'" class="order-status tone-success">退款完成</text>
+              <text v-if="refundStatus === 'complete'" class="order-status tone-success">{{ detail.simulated ? '模拟退款完成' : '退款完成' }}</text>
               <text class="refund-title">{{ displayStatus(detail) }}</text>
             </view>
             <view v-else class="order-summary">
@@ -103,7 +105,7 @@
               </view>
             </view>
             <text v-if="refundStatus" class="progress-notice refund-notice" :class="{ 'is-complete': refundStatus === 'complete' }">
-              {{ refundStatus === 'complete' ? '可在原付款账户的明细中核对退款。' : '退款进度以订单状态为准。如需帮助，可咨询筷子闪汇客服。' }}
+              {{ refundNotice }}
             </text>
             <button v-if="refundStatus && detail.quote" class="inline-action accent" @tap="showOriginalQuote = !showOriginalQuote">
               {{ showOriginalQuote ? '收起原订单费用' : '查看原订单费用' }}
@@ -129,7 +131,7 @@
               状态更新时间 {{ formatRemitTimestamp(detail.provider_checked_at) }}
             </text>
             <view class="order-actions">
-              <button v-if="!readOnly && detail.payment_url" class="primary" :disabled="busy" @tap="continuePayment">继续付款</button>
+              <button v-if="!readOnly && !detail.simulated && detail.payment_url" class="primary" :disabled="busy" @tap="continuePayment">继续付款</button>
               <button v-if="orderStage === 'sent'" class="inline-action accent" :disabled="busy" @tap="showSentResult = !showSentResult">
                 查看汇款结果
               </button>
@@ -313,13 +315,25 @@ const standardDetail = computed(() =>
   !refundStatus.value && !showingSentResult.value && orderStage.value !== 'processing' && orderStage.value !== 'payment-review',
 );
 const detailTitle = computed(() => {
+  if (detail.value?.simulated && refundStatus.value) return '模拟退款';
+  if (detail.value?.simulated && showingSentResult.value) return '模拟汇款结果';
   if (refundStatus.value === 'complete') return '处理结果';
   if (refundStatus.value) return '退款进度';
   if (showingSentResult.value) return '汇款结果';
   if (orderStage.value === 'processing' || orderStage.value === 'payment-review') return '订单进度';
   return '订单详情';
 });
-const processingSteps = ['订单已创建', '已确认收到付款', '汇款处理中', '人民币下发', '到账确认'];
+const refundNotice = computed(() => {
+  if (detail.value?.simulated) {
+    return '此订单仅用于演示退款状态，付款账户不会收到退款。';
+  }
+  return refundStatus.value === 'complete'
+    ? '可在原付款账户的明细中核对退款。'
+    : '退款进度以订单状态为准。如需帮助，可咨询筷子闪汇客服。';
+});
+const processingSteps = computed(() => detail.value?.simulated
+  ? ['测试订单已创建', '模拟付款核验', '模拟汇款处理中', '模拟下发', '模拟到账']
+  : ['订单已创建', '已确认收到付款', '汇款处理中', '人民币下发', '到账确认']);
 const error = ref('');
 const busy = ref(false);
 const foregroundBusy = ref(false);
@@ -444,8 +458,8 @@ function open(reference: string, showLoading = true) {
 }
 
 function continuePayment() {
-  const reference = detail.value?.reference;
-  if (!reference || busy.value) return;
+  const order = detail.value;
+  if (!order || order.simulated || busy.value) return;
   // H5 需要在点击时打开窗口，避免异步查询结束后被浏览器拦截。
   // #ifdef H5
   const paymentWindow = window.open('about:blank', '_blank');
@@ -460,10 +474,10 @@ function continuePayment() {
     let opened = false;
     try {
     // #endif
-      const fresh = await fetchOrder(reference, detail.value?.can_refresh === true);
+      const fresh = await fetchOrder(order.reference, order.can_refresh === true);
       if (!active) return;
       detail.value = fresh;
-      if (!fresh.payment_url || !/^https:\/\//.test(fresh.payment_url)) {
+      if (fresh.simulated || !fresh.payment_url || !/^https:\/\//.test(fresh.payment_url)) {
         throw new Error('付款链接已不可用，请查看最新订单状态');
       }
       awaitingReturn = true;

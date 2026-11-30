@@ -47,17 +47,17 @@
         <text>汇款用途 {{ transferPurposes.find(item => item.value === declaration.purpose)?.label }}</text>
         <text v-if="declaration.explanation">{{ declaration.explanation }}</text>
         <text v-if="quote.payment_notice">{{ quote.payment_notice }}</text>
-        <text v-if="quote.simulated">模拟订单，不会扣款。</text>
         <text v-if="quote.expires_at">
           报价有效至 {{ formatRemitTimestamp(quote.expires_at * 1000, 'time') }}
         </text>
+        <text v-if="quote.simulated" class="confirmation-simulation">模拟订单，不会扣款。</text>
       </view>
     </view>
 
     <view class="footer confirmation-actions">
       <text v-if="expired" class="hint offer" role="alert">报价已过期，请返回重新报价</text>
       <text v-else-if="error" class="hint offer" role="alert">{{ error }}</text>
-      <button v-if="!expired" class="primary" :disabled="busy" @tap="confirm">{{ busy ? '提交中…' : '确认并继续' }}</button>
+      <button v-if="!expired" class="primary" :disabled="busy" @tap="confirm">{{ submitLabel }}</button>
     </view>
   </view>
 </template>
@@ -93,6 +93,10 @@ const emit = defineEmits<{ confirm: []; account: []; payment: [] }>();
 const payments = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '借记卡 / 信用卡' };
 const clock = ref(Date.now());
 const expired = computed(() => !props.quote.expires_at || clock.value >= props.quote.expires_at * 1000);
+const submitLabel = computed(() => {
+  if (props.busy) return '提交中…';
+  return props.quote.simulated ? '创建模拟订单' : '确认并继续';
+});
 let timer: ReturnType<typeof setInterval> | undefined;
 
 function confirm() {
@@ -159,6 +163,10 @@ onUnmounted(() => { clearInterval(timer); });
   background: #edf8f2;
   color: #367d5c;
   font-size: 22rpx;
+}
+.confirmation-simulation {
+  flex-basis: 100%;
+  font-weight: 600;
 }
 .confirmation-actions {
   position: sticky;
