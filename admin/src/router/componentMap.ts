@@ -7,7 +7,6 @@ export const componentMap: Record<string, LazyComp> = {
   'remittance/agreements': () => import('@/modules/remit/RemitAgreementsPage.vue'),
   'remittance/reconciliation': () => import('@/modules/remit/RemitReconciliationPage.vue'),
   'remittance/dashboard': () => import('@/modules/remit/RemitDashboardPage.vue'),
-  'remittance/closures': () => import('@/modules/remit/RemitClosuresPage.vue'),
   'remittance/push': () => import('@/modules/remit/RemitPushPage.vue'),
   'remittance/quotes': () => import('@/modules/remit/RemitQuoteRecordsPage.vue'),
   'remittance/orders': () => import('@/modules/remit/RemitOrdersPage.vue'),

@@ -272,13 +272,13 @@ final class YabandRemitWorkflowTest extends TestCase
         $this->asToken($member);
         $this->getJson('/api/app/coupons')->assertJsonPath('data.list.0.status', 'redeemed');
         $this->travel(1)->minutes();
-        $closure = $this->postJson('/api/app/account/closures')->assertOk()->json('data.id');
-        $this->asToken($staff, 'platform', [RemittancePermission::MANAGE_CLOSURES]);
-        $this->putJson('/api/admin/remittance/closures/'.$closure, ['decision' => 'approved', 'note' => '退款已完成'])
-            ->assertOk()->assertJsonPath('data.status', 'approved');
-        $this->asToken($member);
+        Http::fake(['*/api/kyc/close_account' => Http::failedConnection()]);
+        $this->postJson('/api/app/account/closure', ['confirm' => true])->assertServiceUnavailable();
+        $this->assertDatabaseHas('member_closure_requests', [
+            'member_id' => $member->id, 'execution_status' => 'pending_confirmation',
+        ]);
         $this->postJson($path, [...$input, 'quote_reference' => $anotherQuote->reference])->assertConflict()
-            ->assertJsonPath('msg', '账号注销申请已通过审核，暂不能创建新汇款订单');
+            ->assertJsonPath('msg', '账号正在注销，暂不能创建新汇款订单');
         $this->assertDatabaseCount('remittance_orders', 1);
     }
 

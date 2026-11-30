@@ -28,6 +28,9 @@ final class RequireMemberToken
         if ($token->name === MemberSessionService::TEST_SMS_TOKEN_NAME) {
             $path = $request->path();
             $path = str_starts_with($path, 'api/') ? substr($path, 4) : $path;
+            if ($request->isMethod('POST') && $path === 'app/account/closure') {
+                return ResponseResult::json(Result::fail('测试账号暂不支持注销', 403), 403);
+            }
             $externalWrite = ! $request->isMethodSafe() && (
                 in_array($path, ['app/kyc/idv', 'app/kyc/profile', 'app/remittance/quotes', 'app/remittance/orders'], true)
                 || str_starts_with($path, 'app/remittance/materials/')

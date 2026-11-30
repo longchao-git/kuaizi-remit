@@ -22,7 +22,7 @@ final class MemberDeviceSignature
         return $this->key($encoded) !== null;
     }
 
-    /** 只覆盖资金和身份写入路径，旧别名同样启用；签名保留实际 URL 区别。 */
+    /** 覆盖资金、身份和注销写入路径，签名保留实际请求 URL。 */
     public function requiresProof(Request $request): bool
     {
         if (config('remit.require_device_signatures') !== true) {
@@ -30,7 +30,9 @@ final class MemberDeviceSignature
         }
         $path = preg_replace('#^api/#', '', $request->path());
 
-        return ($request->isMethod('POST') && in_array($path, ['app/kyc/idv', 'app/kyc/profile', 'app/remittance/orders'], true))
+        return ($request->isMethod('POST') && in_array($path, [
+            'app/account/closure', 'app/kyc/idv', 'app/kyc/profile', 'app/remittance/orders',
+        ], true))
             || ($request->isMethod('PUT') && preg_match('#\Aapp/remittance/payout-account-drafts/[a-fA-F0-9-]{36}\z#', $path) === 1);
     }
 

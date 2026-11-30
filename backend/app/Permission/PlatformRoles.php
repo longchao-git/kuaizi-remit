@@ -13,7 +13,6 @@ final class PlatformRoles
     public const MANAGE_ACCESS = 'remit:staff:manage';
 
     private const OPERATIONS = [
-        RemittancePermission::MANAGE_CLOSURES,
         RemittancePermission::MANAGE_PUSH_PLANS,
         RemittancePermission::MANAGE_RULES,
         RemittancePermission::VIEW_MEMBERS,

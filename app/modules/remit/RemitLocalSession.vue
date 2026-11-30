@@ -8,8 +8,8 @@
   >
     <view v-if="!onHome" class="top session-top">
       <button
-        v-if="showBack && !orderView?.showingSentResult" class="back-hit" role="button" tabindex="0" aria-label="返回"
-        :disabled="Boolean(confirmation) && busy" @tap="back"
+        v-if="showBack && (chatOpen || !orderView?.showingSentResult)" class="back-hit" role="button" tabindex="0" aria-label="返回"
+        :disabled="(Boolean(confirmation) || settingsOpen) && busy" @tap="back"
       >
         <view v-if="usesReferenceSurface || chatOpen" class="reference-back">
           <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
@@ -31,8 +31,8 @@
       >
         <image src="/static/remit/settings.svg" mode="aspectFit" aria-hidden="true" />
       </button>
-      <button v-if="orderView?.showingSentResult" class="top-action" @tap="back">完成</button>
-      <button v-if="inboxOpen && !ordersOpen && !ticketsOpen && !materialsOpen" class="top-action"
+      <button v-if="!chatOpen && orderView?.showingSentResult" class="top-action" @tap="back">完成</button>
+      <button v-if="inboxVisible" class="top-action"
         :disabled="!inbox?.canMarkAll" @tap="inbox?.markAll()">全部已读</button>
     </view>
 
@@ -41,6 +41,8 @@
       :page-visible="props.pageVisible && inboxVisible" :target-notice="targetNotice" @expired="expire"
       @unread="inboxCount = $event" @ticket="openTicket" @order="openNoticeOrder" @material="openNoticeMaterial" />
     <RemitHelp v-if="helpOpen" v-show="!chatOpen" class="session-content" @contact="chatOpen = true" />
+    <RemitSupportConversation v-if="chatOpen" :messages="messages" :sending="sending" :status="status"
+      :order-reference="supportOrder" :send="send" :refresh="() => refresh()" />
 
     <view v-if="!member && props.allowLocalLogin" class="body auth session-content">
       <text class="heading">测试账号登录</text>
@@ -170,35 +172,27 @@
     />
     <RemitCoupons v-else-if="couponsOpen" :page-visible="props.pageVisible"
       @select="selectCoupon" @expired="expire" />
-    <RemitDrafts v-else-if="draftsOpen" :page-visible="props.pageVisible"
-      @resume="resumeDraft" @expired="expire" />
     <RemitOrders
-      v-else-if="ordersOpen && !ticketsOpen" ref="orderView" :initial-order="returnOrder" :detail-only="inboxOpen"
-      :page-visible="props.pageVisible"
+      v-else-if="ordersOpen" v-show="!chatOpen" ref="orderView" :initial-order="returnOrder" :detail-only="inboxOpen"
+      :page-visible="props.pageVisible && !chatOpen"
       @expired="expire" @detail="orderDetail = $event" @support="supportForOrder"
       @remit="startAnotherRemit"
     />
-    <RemitTickets v-else-if="ticketsOpen" ref="tickets"
-      :initial-ticket="noticeTicket" :order-reference="ticketOrder" :page-visible="props.pageVisible" @expired="expire" />
+    <RemitTickets v-else-if="noticeTicket" :key="noticeTicket"
+      :ticket-id="noticeTicket" :page-visible="props.pageVisible" @expired="expire" />
     <RemitPayoutDrafts v-else-if="payoutDraftsOpen" ref="payoutDraftsView" @expired="expire" />
     <RemitMaterials
-      v-else-if="materialsOpen" ref="materialsView" :target-reference="materialTarget"
+      v-else-if="materialTarget" :key="materialTarget" ref="materialsView" :target-reference="materialTarget"
       @expired="expire" @leave="closeMaterials"
     />
-    <RemitClosure v-else-if="closureOpen" @expired="expire" />
-    <template v-else-if="kycOpen || chatOpen">
-      <RemitKyc v-if="kycOpen" v-show="!chatOpen" class="session-content" :page-visible="props.pageVisible && !chatOpen"
-        @expired="expire" @home="leaveKycForHome" @support="chatOpen = true" />
-      <RemitSupportConversation v-if="chatOpen" :messages="messages" :sending="sending" :status="status"
-        :send="send" :refresh="() => refresh()" />
-    </template>
+    <RemitKyc v-else-if="kycOpen" v-show="!chatOpen" class="session-content" :page-visible="props.pageVisible && !chatOpen"
+      @expired="expire" @home="leaveKycForHome" @support="chatOpen = true" />
     <view v-else-if="settingsOpen" class="body account-content settings-content session-content">
       <text class="account-section-title">账户与安全</text>
-      <button class="card account-link" @tap="closureOpen = true">
+      <button class="card account-link" :disabled="busy" @tap="confirmClosure">
         <image class="account-icon" src="/static/remit/shield.svg" mode="aspectFit" />
         <view class="account-link-text">
-          <text>账号注销与记录</text>
-          <text class="account-link-description">申请注销或查看处理进度</text>
+          <text>账号注销</text>
         </view>
         <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
       </button>
@@ -336,7 +330,6 @@
           <text v-if="quote.can_submit && quote.expires_at" class="description">
             {{ quoteExpired ? '锁汇已过期' : '汇率有效至 ' + formatRemitTimestamp(quote.expires_at * 1000, 'time') }}
           </text>
-          <button v-else-if="quote.record_no" class="inline-action accent" :disabled="busy" @tap="saveDraft(quote.record_no)">保存为草稿</button>
         </view>
         <text v-if="quote?.mode === 'local_estimate'" class="description">试算报价不锁定汇率。</text>
         <view class="line session-quote-links">
@@ -399,13 +392,11 @@ import RemitHelp from './RemitHelp.vue';
 import { useSupportChat } from './useSupportChat';
 import RemitCoupons from './RemitCoupons.vue';
 import RemitCouponOffer from './RemitCouponOffer.vue';
-import RemitDrafts, { type RemitDraft } from './RemitDrafts.vue';
 import RemitOrders from './RemitOrders.vue';
 import RemitOrderConfirmation from './RemitOrderConfirmation.vue';
 import RemitMaterials from './RemitMaterials.vue';
 import RemitTickets from './RemitTickets.vue';
 import RemitKyc from './RemitKyc.vue';
-import RemitClosure from './RemitClosure.vue';
 import RemitPayoutDrafts from './RemitPayoutDrafts.vue';
 import RemitEmptyState from './RemitEmptyState.vue';
 import type { MemberCoupon } from './memberCoupon';
@@ -479,28 +470,25 @@ const inboxOpen = ref(false);
 const quoting = ref(false);
 const targetNotice = ref<string>();
 const chatOpen = ref(false);
+const supportOrder = ref<string>();
 const helpOpen = ref(false);
 const couponsOpen = ref(false);
-const draftsOpen = ref(false);
 const ordersOpen = ref(false);
 const profileOpen = ref(false);
 const accountSummary = ref<MemberRemittanceSummary>();
 const accountSummaryLoading = ref(false);
 const settingsOpen = ref(false);
+const closingAccount = ref(false);
+useRemitLoading(() => closingAccount.value && props.pageVisible);
 const appVersion = computed(() => settingsOpen.value ? uni.getAppBaseInfo?.()?.appVersion : undefined);
-const materialsOpen = ref(false);
 const materialsView = ref<InstanceType<typeof RemitMaterials>>();
 const payoutDraftsOpen = ref(false);
 const payoutDraftsView = ref<InstanceType<typeof RemitPayoutDrafts>>();
 const materialTarget = ref<string>();
-const closureOpen = ref(false);
 const orderDetail = ref(false);
 const returnOrder = ref<string>();
-const ticketOrder = ref<string>();
 const orderView = ref<InstanceType<typeof RemitOrders>>();
-const ticketsOpen = ref(false);
 const kycOpen = ref(false);
-const tickets = ref<InstanceType<typeof RemitTickets>>();
 const noticeTicket = ref<string>();
 const selectedCoupon = ref<MemberCoupon | null>(null);
 const homeOffer = ref<MemberCoupon>();
@@ -517,25 +505,25 @@ let inboxRequest = 0;
 let announcementRequest = 0;
 
 const subPageOpen = computed(() =>
-  inboxOpen.value || chatOpen.value || helpOpen.value || couponsOpen.value || draftsOpen.value || ordersOpen.value || ticketsOpen.value ||
-  kycOpen.value || materialsOpen.value || payoutDraftsOpen.value || closureOpen.value || settingsOpen.value
+  inboxOpen.value || chatOpen.value || helpOpen.value || couponsOpen.value || ordersOpen.value || noticeTicket.value ||
+  kycOpen.value || materialTarget.value || payoutDraftsOpen.value || settingsOpen.value
   || Boolean(confirmation.value || payoutSelection.value || paymentEditor.value || declarationEditor.value),
 );
 const onHome = computed(() => Boolean(member.value) && !subPageOpen.value && !profileOpen.value);
-const inboxVisible = computed(() => inboxOpen.value && !ordersOpen.value && !ticketsOpen.value && !materialsOpen.value);
+const inboxVisible = computed(() => inboxOpen.value && !ordersOpen.value && !noticeTicket.value && !materialTarget.value);
 useRemitLoading(() => quoting.value && onHome.value && props.pageVisible);
 const onCouponHome = computed(() => onHome.value && props.pageVisible);
 const showAccountSummary = computed(() => Boolean(member.value) && profileOpen.value && !subPageOpen.value && props.pageVisible);
-const onOrderTab = computed(() => ordersOpen.value && !ticketsOpen.value && !inboxOpen.value && !orderDetail.value);
+const onOrderTab = computed(() => ordersOpen.value && !chatOpen.value && !inboxOpen.value && !orderDetail.value);
 const showTabs = computed(() => Boolean(member.value) && (!subPageOpen.value || onOrderTab.value));
 const showBack = computed(() => (subPageOpen.value && !onOrderTab.value) || (!member.value && !busy.value));
 const usesFigmaSurface = computed(() => Boolean(
   !chatOpen.value && (paymentEditor.value || declarationEditor.value || payoutSelection.value || confirmation.value || kycOpen.value
-    || payoutDraftsOpen.value || (ordersOpen.value && !ticketsOpen.value && orderView.value?.usesFigmaSurface)),
+    || payoutDraftsOpen.value || (ordersOpen.value && orderView.value?.usesFigmaSurface)),
 ));
 const usesReferenceSurface = computed(() => {
-  if (usesFigmaSurface.value || chatOpen.value || closureOpen.value) return false;
-  return ordersOpen.value || inboxOpen.value || materialsOpen.value || ticketsOpen.value || helpOpen.value || settingsOpen.value
+  if (usesFigmaSurface.value || chatOpen.value) return false;
+  return ordersOpen.value || inboxOpen.value || Boolean(materialTarget.value || noticeTicket.value) || helpOpen.value || settingsOpen.value
     || (profileOpen.value && !subPageOpen.value);
 });
 
@@ -558,13 +546,11 @@ const pageTitle = computed(() => {
   if (chatOpen.value) return '筷子闪汇客服';
   if (helpOpen.value) return '帮助与客服';
   if (couponsOpen.value) return '我的优惠券';
-  if (draftsOpen.value) return '汇款草稿';
-  if (ticketsOpen.value) return '客服工单';
+  if (noticeTicket.value) return '客服回复';
   if (ordersOpen.value) return orderDetail.value ? orderView.value?.detailTitle ?? '订单详情' : '汇款订单';
-  if (materialsOpen.value) return materialsView.value?.pageTitle ?? '补充资料';
+  if (materialTarget.value) return materialsView.value?.pageTitle ?? '补充资料';
   if (inboxOpen.value) return '消息通知';
   if (kycOpen.value) return '身份认证';
-  if (closureOpen.value) return '账号注销';
   if (settingsOpen.value) return '设置';
   if (profileOpen.value) return '我的';
   return member.value ? '汇款报价' : props.allowLocalLogin ? '测试账号登录' : '获取会话';
@@ -612,29 +598,11 @@ const accountLinks = computed(() => [
     badge: unread.value || undefined,
   },
   {
-    label: '汇款草稿',
-    description: '继续上次保存的试算',
-    icon: '/static/remit/document.svg',
-    open: () => { draftsOpen.value = true; },
-  },
-  {
-    label: '补充资料',
-    description: '查看要求和提交期限',
-    icon: '/static/remit/document.svg',
-    open: () => { materialsOpen.value = true; },
-  },
-  {
     label: '消息通知',
     description: '查看订单和服务消息',
     icon: '/static/remit/mail.svg',
     open: () => { inboxOpen.value = true; },
     badge: inboxCount.value || undefined,
-  },
-  {
-    label: '客服工单',
-    description: '提交问题或查看答复',
-    icon: '/static/remit/document.svg',
-    open: () => { ticketsOpen.value = true; },
   },
 ]);
 
@@ -660,6 +628,7 @@ function leaveKycForHome() {
 }
 
 function back() {
+  if (settingsOpen.value && busy.value) return;
   if (paymentEditor.value || declarationEditor.value) {
     paymentEditor.value = undefined;
     declarationEditor.value = undefined;
@@ -682,24 +651,14 @@ function back() {
     dismissHomeOffer();
   } else if (chatOpen.value) {
     chatOpen.value = false;
+    supportOrder.value = undefined;
   } else if (helpOpen.value) {
     helpOpen.value = false;
   } else if (couponsOpen.value) {
     couponsOpen.value = false;
     if (!profileOpen.value) selectedCoupon.value = null;
-  } else if (draftsOpen.value) {
-    draftsOpen.value = false;
-  } else if (ticketsOpen.value) {
-    if (ticketOrder.value) {
-      ticketOrder.value = undefined;
-      ticketsOpen.value = false;
-    } else if (noticeTicket.value) {
-      ticketsOpen.value = false;
-      noticeTicket.value = undefined;
-      inboxOpen.value = true;
-    } else if (!tickets.value?.back()) {
-      ticketsOpen.value = false;
-    }
+  } else if (noticeTicket.value) {
+    noticeTicket.value = undefined;
   } else if (ordersOpen.value) {
     if (inboxOpen.value) {
       ordersOpen.value = false;
@@ -709,15 +668,13 @@ function back() {
       returnOrder.value = undefined;
       if (!orderView.value?.back()) ordersOpen.value = false;
     }
-  } else if (materialsOpen.value) {
+  } else if (materialTarget.value) {
     if (!materialsView.value?.back()) closeMaterials();
   } else if (inboxOpen.value) {
     inboxOpen.value = false;
     targetNotice.value = undefined;
   } else if (kycOpen.value) {
     kycOpen.value = false;
-  } else if (closureOpen.value) {
-    closureOpen.value = false;
   } else if (settingsOpen.value) {
     settingsOpen.value = false;
     error.value = '';
@@ -729,14 +686,12 @@ function back() {
 }
 
 function closeMaterials() {
-  materialsOpen.value = false;
   materialTarget.value = undefined;
 }
 
 function supportForOrder(reference: string) {
-  returnOrder.value = reference;
-  ticketOrder.value = reference;
-  ticketsOpen.value = true;
+  supportOrder.value = reference;
+  chatOpen.value = true;
 }
 
 defineExpose({
@@ -882,7 +837,6 @@ function selectCoupon(coupon: MemberCoupon) {
 
 function openTicket(id: string) {
   noticeTicket.value = id;
-  ticketsOpen.value = true;
 }
 
 function openNoticeOrder(reference: string) {
@@ -893,7 +847,6 @@ function openNoticeOrder(reference: string) {
 
 function openNoticeMaterial(reference: string) {
   materialTarget.value = reference;
-  materialsOpen.value = true;
 }
 
 watch([amount, paymentMethod, payoutMethod, selectedCoupon], () => {
@@ -946,22 +899,18 @@ function clearSession() {
   announcementRequest++;
   announcement.value = null;
   chatOpen.value = false;
+  supportOrder.value = undefined;
   helpOpen.value = false;
   couponsOpen.value = false;
-  draftsOpen.value = false;
   ordersOpen.value = false;
   profileOpen.value = false;
   accountSummary.value = undefined;
   accountSummaryLoading.value = false;
   settingsOpen.value = false;
-  materialsOpen.value = false;
   payoutDraftsOpen.value = false;
   materialTarget.value = undefined;
-  closureOpen.value = false;
   orderDetail.value = false;
   returnOrder.value = undefined;
-  ticketOrder.value = undefined;
-  ticketsOpen.value = false;
   kycOpen.value = false;
   noticeTicket.value = undefined;
   homeOffer.value = undefined;
@@ -993,6 +942,34 @@ function logout() {
     await auth.logoutLocal();
     clearSession();
     if (!props.allowLocalLogin) emit('back');
+  });
+}
+
+function confirmClosure() {
+  return perform(async () => {
+    const accepted = await new Promise<boolean>((resolve, reject) => {
+      uni.showModal({
+        title: '确认注销账号？',
+        content: '注销后将退出登录，此账号无法再次登录。请先处理未完成的汇款和退款。',
+        confirmText: '确认注销',
+        success: ({ confirm }) => resolve(confirm),
+        fail: () => reject(new Error('无法打开注销确认，请重试')),
+      });
+    });
+    if (!accepted) return;
+
+    closingAccount.value = true;
+    try {
+      const result = await request.post<{ execution_status: string }>(
+        'app/account/closure', { confirm: true }, { handleUnauthorized: false },
+      );
+      if (result?.execution_status !== 'completed') throw new Error('注销结果尚未确认，请稍后再次查看');
+      clearSession();
+      if (!props.allowLocalLogin) emit('back');
+    } finally {
+      closingAccount.value = false;
+    }
+    uni.showToast({ title: '账号已注销', icon: 'none' });
   });
 }
 
@@ -1152,24 +1129,6 @@ function submitOrder() {
 
 function copyQuoteReference(reference: string) {
   uni.setClipboardData({ data: reference });
-}
-
-function saveDraft(reference: string) {
-  return perform(async () => {
-    await request.put(`app/remittance/drafts/${reference}`, { declaration: declaration.value }, { handleUnauthorized: false });
-    uni.showToast({ title: '已保存汇款草稿', icon: 'none' });
-  });
-}
-
-function resumeDraft(draft: RemitDraft) {
-  amount.value = (draft.principal_minor / 100).toFixed(2);
-  paymentMethod.value = draft.payment_method;
-  payoutMethod.value = draft.payout_method;
-  declaration.value = { ...emptyDeclaration(), ...draft.declaration };
-  selectedCoupon.value = null;
-  draftsOpen.value = false;
-  profileOpen.value = false;
-  void estimate();
 }
 
 onMounted(() => {

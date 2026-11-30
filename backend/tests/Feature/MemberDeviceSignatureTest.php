@@ -44,21 +44,30 @@ final class MemberDeviceSignatureTest extends TestCase
         $aliasProof = $this->sign($key, '/api'.$path, $body, $token, $timestamp, $nonce);
         $this->send('/api'.$path, $body, $token, $aliasProof)->assertConflict();
         $this->assertDatabaseCount('member_payout_account_drafts', 1);
+
+        $closure = '/app/account/closure';
+        $confirmation = '{"confirm":true}';
+        $this->send($closure, $confirmation, $token, [], method: 'POST')->assertForbidden();
+        $this->assertDatabaseCount('member_closure_requests', 0);
+        $proof = $this->sign($key, $closure, $confirmation, $token, $timestamp, str_repeat('b', 32), method: 'POST');
+        $this->send($closure, $confirmation, $token, $proof, method: 'POST')->assertOk()
+            ->assertJsonPath('data.execution_status', 'completed');
+        $this->send($closure, $confirmation, $other, $proof, method: 'POST')->assertUnauthorized();
     }
 
-    private function sign(OpenSSLAsymmetricKey $key, string $path, string $body, string $token, int $time, string $nonce): array
+    private function sign(OpenSSLAsymmetricKey $key, string $path, string $body, string $token, int $time, string $nonce, string $method = 'PUT'): array
     {
-        $message = implode("\n", ['remit-v1', 'PUT', $path, hash('sha256', $body), hash('sha256', $token), (string) $time, $nonce]);
+        $message = implode("\n", ['remit-v1', $method, $path, hash('sha256', $body), hash('sha256', $token), (string) $time, $nonce]);
         $this->assertTrue(openssl_sign($message, $signature, $key, OPENSSL_ALGO_SHA256));
 
         return ['HTTP_X_REMIT_TIME' => (string) $time, 'HTTP_X_REMIT_NONCE' => $nonce, 'HTTP_X_REMIT_SIGNATURE' => base64_encode($signature)];
     }
 
-    private function send(string $path, string $body, string $token, array $headers): TestResponse
+    private function send(string $path, string $body, string $token, array $headers, string $method = 'PUT'): TestResponse
     {
         $this->app['auth']->forgetGuards();
 
-        return $this->call('PUT', $path, [], [], [], [
+        return $this->call($method, $path, [], [], [], [
             'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer '.$token,
             ...$headers,
         ], $body);

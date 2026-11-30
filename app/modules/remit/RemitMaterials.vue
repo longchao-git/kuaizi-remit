@@ -1,5 +1,5 @@
 <template>
-  <RemitRefreshScroll :enabled="!editorTask" :refresh="() => load(page)">
+  <RemitRefreshScroll :enabled="!editorTask" :refresh="load">
     <view class="body material-list remit-scroll-body" :class="{ 'is-editor': editorTask }">
       <text v-if="error" class="description offer" role="alert">{{ error }}</text>
       <template v-if="editorTask">
@@ -52,16 +52,15 @@
           </button>
         </view>
       </template>
-      <template v-else>
-        <RemitEmptyState v-if="hasLoaded && !busy && !displayedTasks.length && !error" title="暂无补件任务" />
-        <view v-if="displayedTasks.some(task => task.can_submit)" class="material-heading">
+      <template v-else-if="task">
+        <view v-if="task.can_submit" class="material-heading">
           <view class="material-heading-icon">
             <image src="/static/remit/document.svg" mode="aspectFit" aria-hidden="true" />
           </view>
           <text>需要补充资料</text>
           <text class="description material-heading-detail">请按下方任务要求补充资料。</text>
         </view>
-        <view v-for="task in displayedTasks" :key="task.reference" class="card material-card">
+        <view class="card material-card">
           <view class="line material-meta">
             <text v-if="task.order_reference">订单 {{ task.order_reference }}</text>
             <text class="material-tag" :class="`material-tag-${task.status}`">{{ labels[task.status] }}</text>
@@ -72,18 +71,12 @@
             补充资料
           </button>
         </view>
-        <view v-if="pages > 1" class="line">
-          <button class="inline-action" :disabled="busy || choosing || page <= 1" @tap="load(page - 1)">上一页</button>
-          <text>{{ page }} / {{ pages }}</text>
-          <button class="inline-action" :disabled="busy || choosing || page >= pages" @tap="load(page + 1)">下一页</button>
-        </view>
       </template>
     </view>
   </RemitRefreshScroll>
 </template>
 
 <script setup lang="ts">
-import RemitEmptyState from './RemitEmptyState.vue';
 import RemitRefreshScroll from './RemitRefreshScroll.vue';
 import { formatRemitTimestamp } from './previewOrder';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
@@ -112,33 +105,25 @@ interface Attachment {
 }
 
 const emit = defineEmits<{ expired: []; leave: [] }>();
-const props = defineProps<{ targetReference?: string }>();
+const props = defineProps<{ targetReference: string }>();
 const path = 'app/remittance/materials';
 const options = { handleUnauthorized: false };
 const labels = { '6001': '待提交', '6002': '已完成', '6003': '已过期' };
-const items = ref<Task[]>([]);
-const hasLoaded = ref(false);
 const targetTask = ref<Task>();
 const clock = ref(Date.now());
-const displayedTasks = computed(() => {
+const task = computed(() => {
   const target = targetTask.value;
-  const tasks = target ? [items.value.find(task => task.reference === target.reference) ?? target,
-    ...items.value.filter(task => task.reference !== target.reference)] : items.value;
-  return tasks.map(task => {
-    const expired = isExpired(task);
-    return { ...task, status: expired ? '6003' as const : task.status, can_submit: task.can_submit && !expired };
-  });
+  if (!target || !isExpired(target)) return target;
+  return { ...target, status: '6003' as const, can_submit: false };
 });
 const file = ref<Attachment>();
 const selected = ref('');
-const editorTask = computed(() => displayedTasks.value.find(task => task.reference === selected.value));
+const editorTask = computed(() => selected.value ? task.value : undefined);
 const pageTitle = computed(() => editorTask.value ? '上传资料' : '补充资料');
 const reply = ref('');
 const busy = ref(false);
 const choosing = ref(false);
 const error = ref('');
-const page = ref(1);
-const pages = ref(0);
 const maxAttachmentBytes = 75_000;
 let formats = 'JPG、PNG';
 // #ifdef H5 || APP-PLUS
@@ -196,44 +181,24 @@ async function run(action: () => Promise<void>) {
     if (reason instanceof UnauthorizedError) emit('expired');
     else if (reason instanceof Error) {
       error.value = reason.message
-        .replace('请刷新查看', '请在补件列表下拉查看')
-        .replace('请刷新或联系客服核实', '请在补件列表下拉查看，或联系客服核实');
+        .replace('请刷新查看', '请在补件提醒页下拉查看')
+        .replace('请刷新或联系客服核实', '请在补件提醒页下拉查看，或联系客服核实');
     } else error.value = '补件操作失败，请重试';
   } finally {
     busy.value = false;
   }
 }
 
-async function refreshTasks(next: number) {
-  const result = await request.get<{ list: Task[]; page: number; total_pages: number }>(path, { page: next }, options);
-  if (!active) {
-    return;
-  }
-  items.value = result.list.map(received);
-  page.value = result.page;
-  pages.value = result.total_pages;
-  if (props.targetReference) {
-    const linked = result.list.find(task => task.reference === props.targetReference)
-      ?? await request.get<Task>(`${path}/${encodeURIComponent(props.targetReference)}`, {}, options);
-    if (!active) return;
-    targetTask.value = received(linked);
-  }
-  if (selected.value && !displayedTasks.value.some(task => task.reference === selected.value && task.can_submit)) {
-    clearEditor();
-  }
-  hasLoaded.value = true;
+async function refreshTask() {
+  const result = await request.get<Task>(`${path}/${encodeURIComponent(props.targetReference)}`, {}, options);
+  if (!active) return;
+  targetTask.value = received(result);
+  if (selected.value && !task.value?.can_submit) clearEditor();
 }
 
-function load(next: number) {
+function load() {
   if (!active || busy.value || choosing.value || confirming) return;
-  if (next !== page.value && hasUnsubmitted()) {
-    confirmDiscard(() => {
-      clearEditor();
-      void run(() => refreshTasks(next));
-    });
-    return;
-  }
-  return run(() => refreshTasks(next));
+  return run(refreshTask);
 }
 
 function select(task: Task) {
@@ -270,13 +235,7 @@ function confirmDiscard(action: () => void) {
 function back(): boolean {
   if (busy.value || choosing.value || confirming) return true;
   if (!selected.value) return false;
-  confirmDiscard(() => {
-    if (props.targetReference) emit('leave');
-    else {
-      clearEditor();
-      error.value = '';
-    }
-  });
+  confirmDiscard(() => emit('leave'));
   return true;
 }
 
@@ -397,7 +356,7 @@ function submit(task: Task) {
   if (choosing.value) return;
   clock.value = Date.now();
   if (!task.can_submit || isExpired(task)) {
-    error.value = '补件任务已关闭或过期，请返回补件列表查看';
+    error.value = '补件任务已关闭或过期，请返回消息通知查看';
     return;
   }
   return run(async () => {
@@ -408,14 +367,13 @@ function submit(task: Task) {
       const result = attachment ? await upload(url, attachment.path, reply.value.trim())
         : await request.post<Task>(url, { reply: reply.value.trim() }, options);
       if (active) {
-        items.value = items.value.map(item => item.reference === task.reference ? received(result) : item);
-        if (targetTask.value?.reference === result.reference) targetTask.value = received(result);
+        targetTask.value = received(result);
         clearEditor();
       }
     } catch (reason) {
       if (active && !(reason instanceof UnauthorizedError)) {
         try {
-          await refreshTasks(page.value);
+          await refreshTask();
         } catch (refreshError) {
           if (refreshError instanceof UnauthorizedError) {
             throw refreshError;
@@ -433,8 +391,8 @@ function submit(task: Task) {
 
 onMounted(() => run(async () => {
   timer = setInterval(() => { clock.value = Date.now(); }, 1000);
-  await refreshTasks(1);
-  if (active && targetTask.value?.can_submit) selected.value = targetTask.value.reference;
+  await refreshTask();
+  if (active && task.value?.can_submit) selected.value = task.value.reference;
 }));
 onUnmounted(() => {
   active = false;

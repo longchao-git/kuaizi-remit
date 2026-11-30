@@ -30,10 +30,11 @@ const props = defineProps<{
   status: string;
   sending: boolean;
   messages: SupportMessage[];
+  orderReference?: string;
   send: (body: string) => Promise<boolean>;
   refresh: () => Promise<void>;
 }>();
-const draft = ref('');
+const draft = ref(props.orderReference ? `我想咨询订单 ${props.orderReference}` : '');
 const entries = computed(() => {
   let previous = '';
   return props.messages.map(message => {

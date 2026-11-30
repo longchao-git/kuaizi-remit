@@ -26,11 +26,11 @@ final class MemberClosureExecutionTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const PATH = '/app/account/closure';
+
     private User $member;
 
     private User $operator;
-
-    private MemberClosureRequest $closure;
 
     private string $memberToken;
 
@@ -60,11 +60,7 @@ final class MemberClosureExecutionTest extends TestCase
         $this->memberToken = $this->member->createToken('member')->plainTextToken;
         $members = app(YabandRemitMemberRepository::class);
         $members->saveState($members->getOrCreate($this->member->id), '101', ['kyc_passed' => true, 'remittance_enabled' => true]);
-        $this->closure = MemberClosureRequest::query()->forceCreate([
-            'member_id' => $this->member->id, 'status' => 'approved', 'reviewed_by' => $this->operator->id,
-            'review_note' => '已核对注销申请', 'reviewed_at' => now(),
-        ]);
-        $this->asUser($this->operator);
+        $this->withToken($this->memberToken);
         Http::preventStrayRequests();
         Http::fake(function (Request $request) {
             $path = parse_url($request->url(), PHP_URL_PATH);
@@ -90,19 +86,16 @@ final class MemberClosureExecutionTest extends TestCase
         });
     }
 
-    public function test_execution_needs_staff_permission_explicit_confirmation_and_prior_approval(): void
+    public function test_self_service_requires_a_member_token_and_explicit_confirmation(): void
     {
-        $this->withToken('missing')->postJson($this->path())->assertUnauthorized();
-        $this->asUser($this->member);
-        $this->postJson($this->path(), ['confirm' => true])->assertForbidden();
-        $this->asUser(User::factory()->create(['is_platform_staff' => true, 'platform_role' => 'read_only']));
-        $this->postJson($this->path(), ['confirm' => true])->assertForbidden();
+        $this->withToken('missing')->postJson(self::PATH, ['confirm' => true])->assertUnauthorized();
         $this->asUser($this->operator);
-        $this->postJson($this->path(), ['confirm' => false])->assertUnprocessable();
-        foreach (['pending', 'rejected'] as $status) {
-            $this->closure->forceFill(['status' => $status])->saveOrFail();
-            $this->postJson($this->path(), ['confirm' => true])->assertConflict();
-        }
+        $this->postJson(self::PATH, ['confirm' => true])->assertForbidden();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($this->memberToken)->postJson(self::PATH)->assertUnprocessable();
+        $this->postJson(self::PATH, ['confirm' => false])->assertUnprocessable();
+        $this->postJson('/app/account/closures', ['reason' => 'legacy'])->assertNotFound();
+        $this->assertDatabaseCount('member_closure_requests', 0);
         Http::assertNothingSent();
         $this->assertNull($this->member->fresh()->member_closed_at);
     }
@@ -111,19 +104,20 @@ final class MemberClosureExecutionTest extends TestCase
     {
         DB::table('member_push_devices')->insert(['member_id' => $this->member->id, 'token_id' => $this->member->tokens()->first()->id,
             'client_hash' => hash('sha256', 'closure-fixture-device'), 'client_id' => 'fixture-only', 'created_at' => now(), 'updated_at' => now()]);
-        $this->postJson($this->path(), ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
-        $done = $this->closure->fresh();
+        $this->postJson(self::PATH, ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
+        $done = $this->record();
         $this->assertTrue(Str::isUuid($done->execution_request_id));
         $this->assertSame('101', $done->execution_uid);
-        $this->assertSame($this->operator->id, $done->executed_by);
+        $this->assertSame($this->member->id, $done->executed_by);
+        $this->assertNull($done->reviewed_by);
         $this->assertNotNull($done->executed_at);
         $this->assertNotNull($this->member->fresh()->member_closed_at);
         $this->assertDatabaseCount('users', 2);
         $this->assertDatabaseCount('member_closure_requests', 1);
         $this->assertSame(0, $this->member->tokens()->count());
         $this->assertDatabaseCount('member_push_devices', 0);
-        $this->assertSame(1, $this->operator->tokens()->count());
-        $this->postJson($this->path(), ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
+        $this->app['auth']->forgetGuards();
+        $this->postJson(self::PATH, ['confirm' => true])->assertUnauthorized();
         $this->assertCount(1, $this->closeRequests());
         $request = $this->closeRequests()[0][0]['data'];
         $this->assertSame($done->execution_request_id, $request['request_id']);
@@ -142,14 +136,14 @@ final class MemberClosureExecutionTest extends TestCase
     public function test_unsettled_orders_block_execution_without_reserving_a_request(): void
     {
         $this->unsettledOrder();
-        $this->postJson($this->path(), ['confirm' => true])->assertConflict();
-        $this->assertNull($this->closure->fresh()->execution_request_id);
+        $this->postJson(self::PATH, ['confirm' => true])->assertConflict();
+        $this->assertDatabaseCount('member_closure_requests', 0);
         Http::assertNothingSent();
     }
 
     public function test_request_body_cannot_replace_member_uid_or_execution_request_id(): void
     {
-        $this->postJson($this->path(), ['confirm' => true, 'member_id' => $this->operator->id, 'uid' => 'attacker', 'request_id' => 'attacker'])
+        $this->postJson(self::PATH, ['confirm' => true, 'member_id' => $this->operator->id, 'uid' => 'attacker', 'request_id' => 'attacker'])
             ->assertOk();
         $request = $this->closeRequests()[0][0]['data'];
         $this->assertSame('101', $request['user']['uid']);
@@ -157,40 +151,45 @@ final class MemberClosureExecutionTest extends TestCase
         $this->assertNull($this->operator->fresh()->member_closed_at);
     }
 
-    public function test_verification_before_execution_cannot_disable_the_member(): void
+    public function test_old_pending_requests_require_new_member_confirmation_then_execute_without_review(): void
     {
-        $this->postJson($this->path('verify'))->assertConflict();
-        $this->assertNull($this->member->fresh()->member_closed_at);
+        $legacy = MemberClosureRequest::query()->forceCreate(['member_id' => $this->member->id, 'status' => 'pending']);
+        $this->postJson(self::PATH)->assertUnprocessable();
         Http::assertNothingSent();
+        $this->postJson(self::PATH, ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
+        $this->assertSame($legacy->id, $this->record()->id);
+        $this->assertNull($this->record()->reviewed_by);
+        $this->assertCount(1, $this->closeRequests());
     }
 
     public function test_migration_rollback_and_reapply_preserve_existing_members_and_reviews(): void
     {
+        $legacy = MemberClosureRequest::query()->forceCreate(['member_id' => $this->member->id, 'status' => 'approved']);
         $migration = require database_path('migrations/2026_11_24_000001_add_member_closure_execution.php');
         $migration->down();
         $this->assertFalse(Schema::hasColumn('users', 'member_closed_at'));
         $this->assertDatabaseCount('users', 2);
-        $this->assertDatabaseHas('member_closure_requests', ['id' => $this->closure->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('member_closure_requests', ['id' => $legacy->id, 'status' => 'approved']);
         $migration->up();
         $this->assertTrue(Schema::hasColumn('users', 'member_closed_at'));
-        $this->assertSame('not_started', $this->closure->fresh()->execution_status);
+        $this->assertSame('not_started', $this->record()->execution_status);
     }
 
     public function test_numeric_uid_and_documented_inactive_case_are_supported(): void
     {
         $this->closeChanges = ['uid' => 101, 'status' => 'inactive'];
-        $this->postJson($this->path(), ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
+        $this->postJson(self::PATH, ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
     }
 
-    public function test_staff_and_dedicated_test_accounts_are_not_closed(): void
+    public function test_dedicated_test_accounts_are_not_closed(): void
     {
-        $this->closure->forceFill(['member_id' => $this->operator->id])->saveOrFail();
-        $this->postJson($this->path(), ['confirm' => true])->assertNotFound();
-        $this->closure->forceFill(['member_id' => $this->member->id])->saveOrFail();
         config(['yaband_remit.base_url' => 'https://remittestv2.yabandpay.com', 'remit.test_sms_login.enabled' => true,
             'remit.test_sms_login.mobile' => '+34600000000', 'remit.test_sms_login.code' => '123456']);
         $this->member->forceFill(['phone_e164' => '+34600000000', 'email' => app(TestSmsLogin::class)->memberEmail('+34600000000')])->saveOrFail();
-        $this->postJson($this->path(), ['confirm' => true])->assertForbidden();
+        $this->postJson(self::PATH, ['confirm' => true])->assertForbidden();
+        $this->app['auth']->forgetGuards();
+        $testToken = $this->member->createToken(MemberSessionService::TEST_SMS_TOKEN_NAME)->plainTextToken;
+        $this->withToken($testToken)->postJson(self::PATH, ['confirm' => true])->assertForbidden();
         $this->assertNull($this->member->fresh()->member_closed_at);
         Http::assertNothingSent();
     }
@@ -198,7 +197,7 @@ final class MemberClosureExecutionTest extends TestCase
     public function test_sms_login_cannot_reopen_a_closed_phone_account(): void
     {
         $this->member->forceFill(['phone_e164' => '+34612345678'])->saveOrFail();
-        $this->postJson($this->path(), ['confirm' => true])->assertOk();
+        $this->postJson(self::PATH, ['confirm' => true])->assertOk();
         $channel = new class implements SmsChannel
         {
             public string $code = '';
@@ -223,13 +222,14 @@ final class MemberClosureExecutionTest extends TestCase
     public function test_invalid_provider_response_never_disables_user_or_replays(array $changes): void
     {
         $this->closeChanges = $changes;
-        $this->postJson($this->path(), ['confirm' => true])->assertServiceUnavailable();
-        $this->assertSame('pending_confirmation', $this->closure->fresh()->execution_status);
-        $requestId = $this->closure->fresh()->execution_request_id;
+        $this->postJson(self::PATH, ['confirm' => true])->assertServiceUnavailable();
+        $this->assertSame('pending_confirmation', $this->record()->execution_status);
+        $requestId = $this->record()->execution_request_id;
         $this->assertNull($this->member->fresh()->member_closed_at);
         $this->assertSame(1, $this->member->tokens()->count());
-        $this->postJson($this->path(), ['confirm' => true])->assertConflict();
-        $this->assertSame($requestId, $this->closure->fresh()->execution_request_id);
+        $this->queriedStatus = '1001';
+        $this->postJson(self::PATH, ['confirm' => true])->assertConflict();
+        $this->assertSame($requestId, $this->record()->execution_request_id);
         $this->assertCount(1, $this->closeRequests());
     }
 
@@ -243,29 +243,29 @@ final class MemberClosureExecutionTest extends TestCase
     public function test_unknown_result_is_reconciled_by_query_without_repeating_close(): void
     {
         $this->timeout = true;
-        $this->postJson($this->path(), ['confirm' => true])->assertServiceUnavailable();
-        $requestId = $this->closure->fresh()->execution_request_id;
+        $this->postJson(self::PATH, ['confirm' => true])->assertServiceUnavailable();
+        $requestId = $this->record()->execution_request_id;
         $this->queriedStatus = '1001';
-        $this->postJson($this->path('verify'))->assertConflict();
+        $this->postJson(self::PATH, ['confirm' => true])->assertConflict();
         $this->assertNull($this->member->fresh()->member_closed_at);
         $this->queriedStatus = '1002';
-        $this->postJson($this->path('verify'))->assertOk()->assertJsonPath('data.execution_status', 'completed');
-        $this->assertSame($requestId, $this->closure->fresh()->execution_request_id);
+        $this->postJson(self::PATH, ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
+        $this->assertSame($requestId, $this->record()->execution_request_id);
         $this->assertCount(1, $this->closeRequests());
         $this->assertNotNull($this->member->fresh()->member_closed_at);
-        $this->assertNotNull($this->closure->fresh()->last_checked_at);
+        $this->assertNotNull($this->record()->last_checked_at);
     }
 
     public function test_not_found_error_or_unknown_query_status_does_not_mean_closed(): void
     {
         $this->timeout = true;
-        $this->postJson($this->path(), ['confirm' => true])->assertServiceUnavailable();
+        $this->postJson(self::PATH, ['confirm' => true])->assertServiceUnavailable();
         $this->queryFails = true;
-        $this->postJson($this->path('verify'))->assertServiceUnavailable();
+        $this->postJson(self::PATH, ['confirm' => true])->assertServiceUnavailable();
         $this->assertNull($this->member->fresh()->member_closed_at);
         $this->queryFails = false;
         $this->queriedStatus = '1999';
-        $this->postJson($this->path('verify'))->assertConflict();
+        $this->postJson(self::PATH, ['confirm' => true])->assertConflict();
         $this->assertNull($this->member->fresh()->member_closed_at);
         $this->assertCount(1, $this->closeRequests());
     }
@@ -273,7 +273,7 @@ final class MemberClosureExecutionTest extends TestCase
     public function test_unregistered_member_can_be_closed_locally_without_contacting_provider(): void
     {
         app(YabandRemitMemberRepository::class)->findFor($this->member->id)->delete();
-        $this->postJson($this->path(), ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
+        $this->postJson(self::PATH, ['confirm' => true])->assertOk()->assertJsonPath('data.execution_status', 'completed');
         $this->assertNotNull($this->member->fresh()->member_closed_at);
         Http::assertNothingSent();
     }
@@ -281,11 +281,11 @@ final class MemberClosureExecutionTest extends TestCase
     public function test_changed_uid_binding_blocks_reconciliation(): void
     {
         $this->timeout = true;
-        $this->postJson($this->path(), ['confirm' => true])->assertServiceUnavailable();
+        $this->postJson(self::PATH, ['confirm' => true])->assertServiceUnavailable();
         $members = app(YabandRemitMemberRepository::class);
         $members->saveState($members->findFor($this->member->id), 'other-uid', null);
         $count = Http::recorded()->count();
-        $this->postJson($this->path('verify'))->assertConflict();
+        $this->postJson(self::PATH, ['confirm' => true])->assertConflict();
         $this->assertSame($count, Http::recorded()->count());
         $this->assertNull($this->member->fresh()->member_closed_at);
     }
@@ -293,11 +293,11 @@ final class MemberClosureExecutionTest extends TestCase
     public function test_order_appearing_during_close_keeps_local_account_pending_until_settled(): void
     {
         $this->orderAppears = true;
-        $this->postJson($this->path(), ['confirm' => true])->assertConflict();
+        $this->postJson(self::PATH, ['confirm' => true])->assertConflict();
         $this->assertNull($this->member->fresh()->member_closed_at);
-        $this->assertSame('pending_confirmation', $this->closure->fresh()->execution_status);
+        $this->assertSame('pending_confirmation', $this->record()->execution_status);
         RemittanceOrder::query()->where('member_id', $this->member->id)->update(['income_code' => '00', 'refund_code' => '04']);
-        $this->postJson($this->path('verify'))->assertOk();
+        $this->postJson(self::PATH, ['confirm' => true])->assertOk();
         $this->assertCount(1, $this->closeRequests());
     }
 
@@ -306,18 +306,18 @@ final class MemberClosureExecutionTest extends TestCase
         $lock = Cache::lock('yaband-remit:kyc:'.$this->member->id, 75);
         $this->assertTrue($lock->get());
         try {
-            $this->postJson($this->path(), ['confirm' => true])->assertConflict();
+            $this->postJson(self::PATH, ['confirm' => true])->assertConflict();
+            $this->assertSame(409, app(MemberKycService::class)->start($this->member)->getCode());
+            $this->assertSame(409, app(MemberKycService::class)->submitProfile($this->member, [])->getCode());
         } finally {
             $lock->release();
         }
-        $this->assertSame(409, app(MemberKycService::class)->start($this->member)->getCode());
-        $this->assertSame(409, app(MemberKycService::class)->submitProfile($this->member, [])->getCode());
         Http::assertNothingSent();
     }
 
-    private function path(string $action = 'execute'): string
+    private function record(): MemberClosureRequest
     {
-        return '/admin/remittance/closures/'.$this->closure->id.'/'.$action;
+        return MemberClosureRequest::query()->where('member_id', $this->member->id)->latest('id')->firstOrFail();
     }
 
     private function asUser(User $user): void

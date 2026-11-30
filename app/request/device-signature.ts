@@ -18,7 +18,8 @@ export function deviceSignatureHeaders(url: string, method: string, body: string
   if (import.meta.env.VITE_REMIT_DEVICE_SIGNING === 'true' && bearer) {
     const path = url.replace(/^https?:\/\/[^/]+/, '');
     const endpoint = path.replace(/^\/api\//, '/');
-    const protectedPost = method === 'POST' && ['/app/kyc/idv', '/app/kyc/profile', '/app/remittance/orders'].includes(endpoint);
+    const protectedPost = method === 'POST'
+      && ['/app/account/closure', '/app/kyc/idv', '/app/kyc/profile', '/app/remittance/orders'].includes(endpoint);
     const protectedPut = method === 'PUT' && /^\/app\/remittance\/payout-account-drafts\/[a-fA-F0-9-]{36}$/.test(endpoint);
     if (protectedPost || protectedPut) {
       const [time, nonce, signature] = sign(method, path, body, bearer).split('|');

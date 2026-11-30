@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
 #[Singleton]
 final class MemberKycService
 {
-    /** 复用会员、通知和事务，并在身份变更前核对注销审核状态。 */
+    /** 复用会员、通知和事务，并在身份变更前核对注销状态。 */
     public function __construct(
         private RemittanceChannels $channels,
         private YabandRemitMemberRepository $members,
@@ -69,7 +69,7 @@ final class MemberKycService
         });
     }
 
-    /** 已通过注销审核的账号不再开启或创建上游身份会话。 */
+    /** 已进入注销的账号不再开启或创建上游身份会话。 */
     public function start(User $member): Result
     {
         return $this->withMemberLock((int) $member->getKey(), function (string $scope, RemittanceChannel $channel) use ($member): Result {

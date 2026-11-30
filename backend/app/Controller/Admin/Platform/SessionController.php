@@ -50,7 +50,6 @@ final class SessionController extends AbstractController
             ]],
             ['members', '用户与认证', [
                 ['remittance-members', '会员中心', 'remittance/members', RemittancePermission::VIEW_MEMBERS],
-                ['remittance-closures', '注销申请', 'remittance/closures', RemittancePermission::MANAGE_CLOSURES],
             ]],
             ['pricing', '报价与规则', [
                 ['remittance-rules', '付款与到账规则', 'remittance/rules', RemittancePermission::MANAGE_RULES],
@@ -130,7 +129,6 @@ final class SessionController extends AbstractController
             RemittancePermission::VIEW_ORDERS,
             RemittancePermission::SYNC_ORDERS,
             RemittancePermission::MANAGE_MATERIALS,
-            RemittancePermission::MANAGE_CLOSURES,
             RemittancePermission::MANAGE_PUSH_PLANS,
             RemittancePermission::MANAGE_RECONCILIATION,
         ], static fn (string $permission) => PlatformRoles::allows($user, $token, $permission))));

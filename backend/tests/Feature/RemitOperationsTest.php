@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\SendMemberPush;
+use App\Model\Remittance\MemberClosureRequest;
 use App\Model\System\User;
 use App\Permission\PlatformRoles;
 use App\Service\Remittance\Yaband\YabandKycStatus;
@@ -17,70 +18,56 @@ final class RemitOperationsTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const MEMBER_CLOSURES = '/api/app/account/closures';
+    private const MEMBER_CLOSURES = '/api/app/account/closure';
 
     private const ADMIN = '/api/admin/remittance';
 
     public function test_quote_requests_do_not_consume_the_closure_submission_limit(): void
     {
-        $this->loginAs(User::factory()->create());
+        $member = User::factory()->create();
+        $this->loginAs($member);
+        $this->order($member, '02', '01', '00');
 
         for ($attempt = 0; $attempt < 6; $attempt++) {
             $this->postJson('/api/app/remittance/quotes')->assertUnprocessable();
         }
 
         for ($attempt = 0; $attempt < 6; $attempt++) {
-            $this->postJson(self::MEMBER_CLOSURES)->assertOk()->assertJsonPath('data.status', 'pending');
+            $this->postJson(self::MEMBER_CLOSURES, ['confirm' => true])->assertConflict();
         }
 
-        $this->postJson(self::MEMBER_CLOSURES)->assertTooManyRequests();
+        $this->postJson(self::MEMBER_CLOSURES, ['confirm' => true])->assertTooManyRequests();
         $this->postJson('/api/app/remittance/quotes')->assertUnprocessable();
-        $this->assertDatabaseCount('member_closure_requests', 1);
+        $this->assertDatabaseCount('member_closure_requests', 0);
     }
 
-    public function test_member_closure_is_idempotent_private_and_cannot_be_approved_with_unsettled_orders(): void
+    public function test_member_closure_stops_until_funds_settle_and_admin_routes_are_removed(): void
     {
         $member = User::factory()->create();
         $other = User::factory()->create();
         $order = $this->order($member, '02', '01', '00');
 
-        $this->postJson(self::MEMBER_CLOSURES)->assertUnauthorized();
+        $this->postJson(self::MEMBER_CLOSURES, ['confirm' => true])->assertUnauthorized();
         $this->loginAs($member);
-        $pending = $this->postJson(self::MEMBER_CLOSURES, ['reason' => '不再使用'])->assertOk()
-            ->assertJsonPath('data.status', 'pending')->assertJsonMissingPath('data.member_id')->json('data.id');
-        $this->postJson(self::MEMBER_CLOSURES)->assertOk()->assertJsonPath('data.id', $pending);
-        $this->assertDatabaseCount('member_closure_requests', 1);
-        $this->getJson(self::ADMIN.'/closures')->assertForbidden();
+        $this->postJson(self::MEMBER_CLOSURES, ['confirm' => true])->assertConflict();
+        $this->assertDatabaseCount('member_closure_requests', 0);
+        $this->getJson('/api/app/account/closures')->assertNotFound();
+        $this->assertNull($member->fresh()->member_closed_at);
 
-        $this->loginAs($other);
-        $this->getJson(self::MEMBER_CLOSURES)->assertOk()->assertJsonPath('data.total', 0);
+        $this->loginAs($this->staff());
+        $this->getJson('/api/user/menus')->assertJsonMissing(['component' => 'remittance/closures']);
+        $this->getJson(self::ADMIN.'/closures')->assertNotFound();
+        $this->putJson(self::ADMIN.'/closures/1')->assertNotFound();
+        $this->postJson(self::ADMIN.'/closures/1/execute')->assertNotFound();
+        $this->postJson(self::ADMIN.'/closures/1/verify')->assertNotFound();
 
-        $this->loginAs($this->staff('support'));
-        $this->getJson(self::ADMIN.'/closures')->assertForbidden();
-
-        $operator = $this->staff();
-        $this->loginAs($operator);
-        $review = self::ADMIN.'/closures/'.$pending;
-        $this->getJson(self::ADMIN.'/closures?status=pending&member_id='.$member->id)
-            ->assertOk()->assertJsonPath('data.list.0.reason', '不再使用');
-        $this->putJson($review, ['decision' => 'approved', 'note' => '资金已结清'])->assertConflict();
-        $this->putJson($review, ['decision' => 'rejected', 'note' => '请先处理订单'])->assertOk()
-            ->assertJsonPath('data.reviewed_by', (string) $operator->id)->assertJsonPath('data.status', 'rejected');
-        $this->putJson($review, ['decision' => 'approved', 'note' => '重复审核'])->assertConflict();
-
-        $this->loginAs($member);
-        $this->getJson(self::MEMBER_CLOSURES)->assertJsonPath('data.list.0.review_note', '请先处理订单')
-            ->assertJsonMissingPath('data.list.0.reviewed_by');
-        $next = $this->postJson(self::MEMBER_CLOSURES)->assertOk()->json('data.id');
-        $this->assertNotSame($pending, $next);
         DB::table('remittance_orders')->where('reference', $order)->update(['income_code' => '00', 'refund_code' => '04']);
-        $this->loginAs($operator);
-        $this->putJson(self::ADMIN.'/closures/'.$next, ['decision' => 'approved', 'note' => '等待执行'])->assertOk()
-            ->assertJsonPath('data.status', 'approved');
-
         $this->loginAs($member);
-        $this->postJson(self::MEMBER_CLOSURES)->assertOk()->assertJsonPath('data.id', $next);
-        $this->getJson(self::MEMBER_CLOSURES)->assertOk()->assertJsonPath('data.total', 2);
+        $this->postJson(self::MEMBER_CLOSURES, ['confirm' => true, 'member_id' => $other->id])->assertOk()
+            ->assertJsonPath('data.execution_status', 'completed')->assertJsonMissingPath('data.member_id');
+        $this->assertNotNull($member->fresh()->member_closed_at);
+        $this->assertNull($other->fresh()->member_closed_at);
+        $this->assertDatabaseCount('member_closure_requests', 1);
     }
 
     public function test_dashboard_uses_madrid_order_creation_dates_amounts_and_refund_priority(): void
@@ -178,8 +165,10 @@ final class RemitOperationsTest extends TestCase
         $withOrder = $this->candidate();
         $this->order($withOrder, '02', '01', '00');
         $closing = $this->candidate();
+        MemberClosureRequest::query()->forceCreate([
+            'member_id' => $closing->id, 'status' => 'approved', 'execution_status' => 'pending_confirmation',
+        ]);
         $this->loginAs($closing);
-        $this->postJson(self::MEMBER_CLOSURES)->assertOk();
         $this->getJson(self::ADMIN.'/push/plans')->assertForbidden();
 
         $operator = $this->staff();

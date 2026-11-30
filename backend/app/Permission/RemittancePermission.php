@@ -6,8 +6,6 @@ final class RemittancePermission
 {
     public const MANAGE_RECONCILIATION = 'remit:reconciliation:manage';
 
-    public const MANAGE_CLOSURES = 'remit:closures:manage';
-
     public const MANAGE_PUSH_PLANS = 'remit:push-plans:manage';
 
     public const MANAGE_RULES = 'remit:rules:manage';

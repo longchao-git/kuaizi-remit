@@ -21,7 +21,7 @@
             </view>
             <view class="inbox-copy">
               <text class="inbox-title">{{ item.title }}</text>
-              <text class="inbox-body">{{ item.body }}</text>
+              <text class="inbox-body">{{ noticeBody(item) }}</text>
               <text class="inbox-time">{{ timeLabel }}</text>
             </view>
             <view v-if="!item.read_at" class="inbox-unread" aria-hidden="true" />
@@ -202,6 +202,13 @@ function mark(id: number | string, through = false) {
 
 function markAll() {
   if (canMarkAll.value && latest.value !== undefined) void mark(latest.value, true);
+}
+
+function noticeBody(item: Notice): string {
+  if (item.support_ticket_id && item.body === '客服已回复，请在「客服工单」查看详情。') {
+    return '客服已回复，点击消息查看详情。';
+  }
+  return item.body;
 }
 
 function noticeIcon(item: Notice): NoticeIcon {

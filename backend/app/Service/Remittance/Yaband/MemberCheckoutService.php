@@ -216,7 +216,7 @@ final class MemberCheckoutService
                 return $existing;
             }
             if ($this->closures->approved($member)) {
-                return Result::fail('账号注销申请已通过审核，暂不能创建新汇款订单', 409);
+                return Result::fail('账号正在注销，暂不能创建新汇款订单', 409);
             }
             if ($this->coupons->firstOrderHeld($member)) {
                 return Result::fail('已有使用首单券的汇款订单，请先查看该订单', 409);
