@@ -6,6 +6,7 @@
   min-height: 100vh;
   padding-top: var(--remit-status-inset);
   box-sizing: border-box;
+  position: relative;
   display: flex;
   flex-direction: column;
   color: #303030;
@@ -18,6 +19,14 @@
     "PingFang SC",
     "Microsoft YaHei",
     sans-serif;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--remit-status-inset);
+    background: var(--remit-header-surface, transparent);
+    pointer-events: none;
+  }
 
   &[data-screen="2"],
   &[data-screen="3"],
@@ -273,8 +282,11 @@
     font-size: 36rpx;
     line-height: 1;
   }
+  &[data-screen="22"] {
+    --remit-header-surface: #fff;
+  }
   &[data-screen="22"] .top {
-    background: #fff;
+    background: var(--remit-header-surface);
   }
   .preview-wallet-back {
     display: grid;
@@ -291,6 +303,16 @@
   }
   .body {
     padding: 36rpx 40rpx 0;
+  }
+  .remit-scroll-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+
+    > * {
+      flex-shrink: 0;
+    }
   }
   .heading {
     display: block;
@@ -861,6 +883,10 @@
     margin: 0 32rpx max(30rpx, env(safe-area-inset-bottom));
     border-radius: 40rpx;
     padding-top: 14rpx;
+  }
+  .country-sheet-empty {
+    display: flex;
+    flex-direction: column;
   }
   .country-dismiss {
     inset: 0 0 0 auto;

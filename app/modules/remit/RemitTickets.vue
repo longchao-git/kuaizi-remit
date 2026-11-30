@@ -1,56 +1,58 @@
 <template>
   <view class="ticket-page">
-    <view v-show="!detail && !editing" class="body tickets">
-      <view class="line ticket-toolbar">
-        <button class="inline-action accent" hover-class="none" :disabled="busy" @tap="startEditing">新建工单</button>
-        <button class="inline-action accent" hover-class="none" :disabled="busy" @tap="load(page)">刷新</button>
-      </view>
-      <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-      <text v-else-if="hasLoaded && !busy && !items.length" class="description">暂无客服工单</text>
-      <button
-        v-for="item in items" :key="item.id" class="card ticket-card ticket-row"
-        hover-class="none" :disabled="busy" @tap="open(item.id)"
-      >
-        <view class="line">
-          <text class="ticket-subject">{{ item.subject }}</text>
-          <text class="pill">{{ labels[item.status] }}</text>
-        </view>
-        <text class="ticket-meta">工单 #{{ item.id }} · {{ formatRemitTimestamp(item.created_at, 'date') }}</text>
-      </button>
-      <view v-if="pages > 1" class="line">
-        <button class="inline-action" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
-        <text>{{ page }} / {{ pages }}</text>
-        <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
-      </view>
-    </view>
-    <view v-if="editing || detail" class="body tickets">
-      <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-      <template v-if="editing">
-        <input v-model="subject" class="card ticket-input" maxlength="80" aria-label="工单标题"
-          placeholder="工单标题" :disabled="busy" />
-        <text v-if="props.orderReference" class="description ticket-body">关联订单 {{ props.orderReference }}</text>
-        <textarea v-model="body" class="card ticket-input" maxlength="500" aria-label="问题描述"
-          placeholder="描述遇到的问题" :disabled="busy" />
-        <button class="primary" :disabled="busy || !subject.trim() || !body.trim()" @tap="submit">提交工单</button>
-      </template>
-      <template v-else-if="detail">
-        <view class="card ticket-card">
+    <RemitRefreshScroll v-show="!detail && !editing" :refresh="() => load(page, false)">
+      <view class="body tickets remit-scroll-body">
+        <button class="inline-action accent ticket-create" hover-class="none" :disabled="busy" @tap="startEditing">
+          新建工单
+        </button>
+        <text v-if="error" class="description offer" role="alert">{{ error }}</text>
+        <RemitEmptyState v-else-if="hasLoaded && !busy && !items.length" title="暂无客服工单" />
+        <button
+          v-for="item in items" :key="item.id" class="card ticket-card ticket-row"
+          hover-class="none" :disabled="busy" @tap="open(item.id)"
+        >
           <view class="line">
-            <text class="ticket-subject">{{ detail.subject }}</text>
-            <text class="pill">{{ labels[detail.status] }}</text>
+            <text class="ticket-subject">{{ item.subject }}</text>
+            <text class="pill">{{ labels[item.status] }}</text>
           </view>
-          <text v-if="detail.order_reference" class="ticket-meta ticket-body">关联订单 {{ detail.order_reference }}</text>
-          <text class="ticket-meta">工单 #{{ detail.id }}</text>
-          <text class="ticket-body">{{ detail.body }}</text>
+          <text class="ticket-meta">工单 #{{ item.id }} · {{ formatRemitTimestamp(item.created_at, 'date') }}</text>
+        </button>
+        <view v-if="pages > 1" class="line">
+          <button class="inline-action" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
+          <text>{{ page }} / {{ pages }}</text>
+          <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
         </view>
-        <view v-for="update in detail.updates" :key="update.version" class="card ticket-card">
-          <view class="line"><text>客服回复</text><text class="pill">{{ labels[update.status] }}</text></view>
-          <text class="ticket-body">{{ update.reply }}</text>
-          <text class="ticket-meta">{{ formatRemitTimestamp(update.created_at) }}</text>
-        </view>
-        <button class="inline-action accent" :disabled="busy" @tap="open(detail.id)">刷新进度</button>
-      </template>
-    </view>
+      </view>
+    </RemitRefreshScroll>
+    <RemitRefreshScroll v-if="editing || detail" :enabled="!editing" :refresh="refreshDetail">
+      <view class="body tickets remit-scroll-body">
+        <text v-if="error" class="description offer" role="alert">{{ error }}</text>
+        <template v-if="editing">
+          <input v-model="subject" class="card ticket-input" maxlength="80" aria-label="工单标题"
+            placeholder="工单标题" :disabled="busy" />
+          <text v-if="props.orderReference" class="description ticket-body">关联订单 {{ props.orderReference }}</text>
+          <textarea v-model="body" class="card ticket-input" maxlength="500" aria-label="问题描述"
+            placeholder="描述遇到的问题" :disabled="busy" />
+          <button class="primary" :disabled="busy || !subject.trim() || !body.trim()" @tap="submit">提交工单</button>
+        </template>
+        <template v-else-if="detail">
+          <view class="card ticket-card">
+            <view class="line">
+              <text class="ticket-subject">{{ detail.subject }}</text>
+              <text class="pill">{{ labels[detail.status] }}</text>
+            </view>
+            <text v-if="detail.order_reference" class="ticket-meta ticket-body">关联订单 {{ detail.order_reference }}</text>
+            <text class="ticket-meta">工单 #{{ detail.id }}</text>
+            <text class="ticket-body">{{ detail.body }}</text>
+          </view>
+          <view v-for="update in detail.updates" :key="update.version" class="card ticket-card">
+            <view class="line"><text>客服回复</text><text class="pill">{{ labels[update.status] }}</text></view>
+            <text class="ticket-body">{{ update.reply }}</text>
+            <text class="ticket-meta">{{ formatRemitTimestamp(update.created_at) }}</text>
+          </view>
+        </template>
+      </view>
+    </RemitRefreshScroll>
   </view>
 </template>
 
@@ -59,6 +61,8 @@ import { formatRemitTimestamp } from './previewOrder';
 import { onMounted, onUnmounted, ref } from 'vue';
 import request, { UnauthorizedError } from '@/request/http';
 import { useRemitLoading } from './useRemitLoading';
+import RemitEmptyState from './RemitEmptyState.vue';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
 import { makeMessageId } from './useSupportChat';
 
 type TicketStatus = 'open' | 'processing' | 'resolved';
@@ -85,16 +89,18 @@ const editing = ref(false);
 const subject = ref('');
 const body = ref('');
 const busy = ref(false);
-useRemitLoading(() => busy.value && props.pageVisible);
+const foregroundBusy = ref(false);
+useRemitLoading(() => foregroundBusy.value && props.pageVisible);
 const error = ref('');
 const page = ref(1);
 const pages = ref(0);
 let pending: { key: string; id: string } | undefined;
 let active = true;
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, showLoading = true) {
   if (!active || busy.value) return;
   busy.value = true;
+  foregroundBusy.value = showLoading;
   error.value = '';
   try {
     await action();
@@ -105,6 +111,7 @@ async function run(action: () => Promise<void>) {
     if (reason instanceof UnauthorizedError) emit('expired');
     else error.value = reason instanceof Error ? reason.message : '操作失败，请重试';
   } finally {
+    foregroundBusy.value = false;
     busy.value = false;
   }
 }
@@ -118,15 +125,19 @@ async function query(next: number) {
   pages.value = result.total_pages;
 }
 
-function load(next: number) {
-  void run(() => query(next));
+function load(next: number, showLoading = true) {
+  return run(() => query(next), showLoading);
 }
 
-function open(id: string) {
-  void run(async () => {
+function open(id: string, showLoading = true) {
+  return run(async () => {
     const result = await request.get<TicketDetail>(`${path}/${id}`, {}, options);
     if (active) detail.value = result;
-  });
+  }, showLoading);
+}
+
+function refreshDetail() {
+  if (detail.value && !editing.value) return open(detail.value.id, false);
 }
 
 function startEditing() {
@@ -177,27 +188,21 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.ticket-page,
-.tickets {
+.ticket-page {
   flex: 1;
   min-height: 0;
-}
-.ticket-page {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 .tickets {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: max-content;
-  align-content: start;
   gap: 16rpx;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
   padding-bottom: 32rpx;
 }
-.ticket-toolbar .inline-action[disabled] {
+.ticket-create {
+  align-self: flex-start;
+}
+.ticket-create[disabled] {
   background: transparent;
   color: var(--remit-accent);
 }

@@ -29,7 +29,7 @@ export const useMyPage = () => {
       Object.assign(userInfo, profileService.getEmptyUser(), currentUser);
     } catch (error) {
       syncUserInfo();
-      uni.showToast({ title: getErrorMessage(error, '资料刷新失败，请重试'), icon: 'none' });
+      uni.showToast({ title: getErrorMessage(error, '资料加载失败，请重试'), icon: 'none' });
     }
   };
 

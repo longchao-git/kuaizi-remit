@@ -298,9 +298,6 @@ export const screens: Record<number, PrototypeScreen> = {
     heading: "绑定本人微信收款",
     description: "在微信官方小程序完成本人绑定后，返回此处确认结果。",
     steps: ["打开微信官方小程序", "按提示完成实名收款绑定", "返回筷子闪汇确认绑定结果"],
-    actions: [
-      { label: "预览微信绑定", to: 39 },
-      { label: "返回到账方式", to: 8 },
-    ],
+    actions: [{ label: "预览微信绑定", to: 39 }],
   },
 };

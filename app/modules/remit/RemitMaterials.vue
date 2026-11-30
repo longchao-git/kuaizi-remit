@@ -1,87 +1,90 @@
 <template>
-  <view class="body material-list" :class="{ 'is-editor': editorTask }">
-    <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-    <template v-if="editorTask">
-      <view class="material-editor-heading">
-        <text class="heading material-editor-title">资金来源证明</text>
-        <text class="description">{{ editorTask.instruction }}</text>
-      </view>
-      <view v-if="editorTask.can_submit" class="material-editor-fields">
-        <view v-if="file" class="line material-file">
-          <view class="material-file-label">
+  <RemitRefreshScroll :enabled="!editorTask" :refresh="() => load(page)">
+    <view class="body material-list remit-scroll-body" :class="{ 'is-editor': editorTask }">
+      <text v-if="error" class="description offer" role="alert">{{ error }}</text>
+      <template v-if="editorTask">
+        <view class="material-editor-heading">
+          <text class="heading material-editor-title">资金来源证明</text>
+          <text class="description">{{ editorTask.instruction }}</text>
+        </view>
+        <view v-if="editorTask.can_submit" class="material-editor-fields">
+          <view v-if="file" class="line material-file">
+            <view class="material-file-label">
+              <image src="/static/remit/document.svg" mode="aspectFit" aria-hidden="true" />
+              <view class="material-file-name">
+                <text class="block">{{ file.name }}</text>
+                <text class="material-deadline">已选附件</text>
+              </view>
+            </view>
+            <button class="inline-action" :disabled="busy || choosing" @tap="replaceFile()">移除附件</button>
+          </view>
+          <view class="material-upload">
+            <text class="material-upload-plus" aria-hidden="true">+</text>
+            <view class="material-upload-copy">
+              <view class="attachment-actions">
+                <!-- #ifdef APP-PLUS -->
+                <button class="inline-action accent" :disabled="busy || choosing" @tap="choose">拍照或选图</button>
+                <button class="inline-action accent" :disabled="busy || choosing" @tap="choosePdf">选择 PDF</button>
+                <!-- #endif -->
+                <!-- #ifndef APP-PLUS -->
+                <button class="inline-action accent" :disabled="busy || choosing" @tap="choose">选择附件</button>
+                <!-- #endif -->
+              </view>
+              <text class="material-deadline">{{ formats }}，附件可选，单个最大 75,000 字节</text>
+            </view>
+          </view>
+          <view class="card material-reply-card">
+            <text class="material-reply-title">补件回复</text>
+            <textarea v-model="reply" maxlength="6000" class="material-reply" placeholder="填写回复"
+              aria-label="填写补件回复" :disabled="busy" />
+          </view>
+        </view>
+        <view class="line material-meta material-editor-meta">
+          <text v-if="editorTask.order_reference">订单 {{ editorTask.order_reference }}</text>
+          <text>截止 {{ formatRemitTimestamp(editorTask.deadline_at) }}</text>
+        </view>
+        <text v-if="!editorTask.can_submit" class="description" role="status">
+          补件状态为{{ labels[editorTask.status] }}，当前无法提交。
+        </text>
+        <view v-else class="material-editor-footer">
+          <button class="primary" :disabled="busy || choosing || !reply.trim()" @tap="submit(editorTask)">
+            {{ busy ? '正在提交…' : '提交补件' }}
+          </button>
+        </view>
+      </template>
+      <template v-else>
+        <RemitEmptyState v-if="hasLoaded && !busy && !displayedTasks.length && !error" title="暂无补件任务" />
+        <view v-if="displayedTasks.some(task => task.can_submit)" class="material-heading">
+          <view class="material-heading-icon">
             <image src="/static/remit/document.svg" mode="aspectFit" aria-hidden="true" />
-            <view class="material-file-name">
-              <text class="block">{{ file.name }}</text>
-              <text class="material-deadline">已选附件</text>
-            </view>
           </view>
-          <button class="inline-action" :disabled="busy || choosing" @tap="replaceFile()">移除附件</button>
+          <text>需要补充资料</text>
+          <text class="description material-heading-detail">请按下方任务要求补充资料。</text>
         </view>
-        <view class="material-upload">
-          <text class="material-upload-plus" aria-hidden="true">+</text>
-          <view class="material-upload-copy">
-            <view class="attachment-actions">
-              <!-- #ifdef APP-PLUS -->
-              <button class="inline-action accent" :disabled="busy || choosing" @tap="choose">拍照或选图</button>
-              <button class="inline-action accent" :disabled="busy || choosing" @tap="choosePdf">选择 PDF</button>
-              <!-- #endif -->
-              <!-- #ifndef APP-PLUS -->
-              <button class="inline-action accent" :disabled="busy || choosing" @tap="choose">选择附件</button>
-              <!-- #endif -->
-            </view>
-            <text class="material-deadline">{{ formats }}，附件可选，单个最大 75,000 字节</text>
+        <view v-for="task in displayedTasks" :key="task.reference" class="card material-card">
+          <view class="line material-meta">
+            <text v-if="task.order_reference">订单 {{ task.order_reference }}</text>
+            <text class="material-tag" :class="`material-tag-${task.status}`">{{ labels[task.status] }}</text>
           </view>
+          <text class="material-instruction">{{ task.instruction }}</text>
+          <text class="material-deadline">截止 {{ formatRemitTimestamp(task.deadline_at) }}</text>
+          <button v-if="task.can_submit" class="primary material-continue" :disabled="busy || choosing" @tap="select(task)">
+            补充资料
+          </button>
         </view>
-        <view class="card material-reply-card">
-          <text class="material-reply-title">补件回复</text>
-          <textarea v-model="reply" maxlength="6000" class="material-reply" placeholder="填写回复"
-            aria-label="填写补件回复" :disabled="busy" />
+        <view v-if="pages > 1" class="line">
+          <button class="inline-action" :disabled="busy || choosing || page <= 1" @tap="load(page - 1)">上一页</button>
+          <text>{{ page }} / {{ pages }}</text>
+          <button class="inline-action" :disabled="busy || choosing || page >= pages" @tap="load(page + 1)">下一页</button>
         </view>
-      </view>
-      <view class="line material-meta material-editor-meta">
-        <text v-if="editorTask.order_reference">订单 {{ editorTask.order_reference }}</text>
-        <text>截止 {{ formatRemitTimestamp(editorTask.deadline_at) }}</text>
-      </view>
-      <text v-if="!editorTask.can_submit" class="description" role="status">
-        补件状态为{{ labels[editorTask.status] }}，当前无法提交。
-      </text>
-      <view v-else class="material-editor-footer">
-        <button class="primary" :disabled="busy || choosing || !reply.trim()" @tap="submit(editorTask)">
-          {{ busy ? '正在提交…' : '提交补件' }}
-        </button>
-      </view>
-    </template>
-    <template v-else>
-      <text v-if="!busy && !displayedTasks.length && !error" class="description">暂无补件任务</text>
-      <view v-if="displayedTasks.some(task => task.can_submit)" class="material-heading">
-        <view class="material-heading-icon">
-          <image src="/static/remit/document.svg" mode="aspectFit" aria-hidden="true" />
-        </view>
-        <text>需要补充资料</text>
-        <text class="description material-heading-detail">请按下方任务要求补充资料。</text>
-      </view>
-      <view v-for="task in displayedTasks" :key="task.reference" class="card material-card">
-        <view class="line material-meta">
-          <text v-if="task.order_reference">订单 {{ task.order_reference }}</text>
-          <text class="material-tag" :class="`material-tag-${task.status}`">{{ labels[task.status] }}</text>
-        </view>
-        <text class="material-instruction">{{ task.instruction }}</text>
-        <text class="material-deadline">截止 {{ formatRemitTimestamp(task.deadline_at) }}</text>
-        <button v-if="task.can_submit" class="primary material-continue" :disabled="busy || choosing" @tap="select(task)">
-          补充资料
-        </button>
-      </view>
-      <view v-if="pages > 1" class="line">
-        <button class="inline-action" :disabled="busy || choosing || page <= 1" @tap="load(page - 1)">上一页</button>
-        <text>{{ page }} / {{ pages }}</text>
-        <button class="inline-action" :disabled="busy || choosing || page >= pages" @tap="load(page + 1)">下一页</button>
-      </view>
-      <button class="inline-action accent" :disabled="busy || choosing" @tap="load(page)">刷新</button>
-    </template>
-  </view>
+      </template>
+    </view>
+  </RemitRefreshScroll>
 </template>
 
 <script setup lang="ts">
+import RemitEmptyState from './RemitEmptyState.vue';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
 import { formatRemitTimestamp } from './previewOrder';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { BASE_URL } from '@/config/api';
@@ -114,6 +117,7 @@ const path = 'app/remittance/materials';
 const options = { handleUnauthorized: false };
 const labels = { '6001': '待提交', '6002': '已完成', '6003': '已过期' };
 const items = ref<Task[]>([]);
+const hasLoaded = ref(false);
 const targetTask = ref<Task>();
 const clock = ref(Date.now());
 const displayedTasks = computed(() => {
@@ -190,7 +194,11 @@ async function run(action: () => Promise<void>) {
       return;
     }
     if (reason instanceof UnauthorizedError) emit('expired');
-    else error.value = reason instanceof Error ? reason.message : '补件操作失败，请重试';
+    else if (reason instanceof Error) {
+      error.value = reason.message
+        .replace('请刷新查看', '请在补件列表下拉查看')
+        .replace('请刷新或联系客服核实', '请在补件列表下拉查看，或联系客服核实');
+    } else error.value = '补件操作失败，请重试';
   } finally {
     busy.value = false;
   }
@@ -213,6 +221,7 @@ async function refreshTasks(next: number) {
   if (selected.value && !displayedTasks.value.some(task => task.reference === selected.value && task.can_submit)) {
     clearEditor();
   }
+  hasLoaded.value = true;
 }
 
 function load(next: number) {
@@ -388,7 +397,7 @@ function submit(task: Task) {
   if (choosing.value) return;
   clock.value = Date.now();
   if (!task.can_submit || isExpired(task)) {
-    error.value = '补件任务已关闭或过期，请刷新查看';
+    error.value = '补件任务已关闭或过期，请返回补件列表查看';
     return;
   }
   return run(async () => {
@@ -436,7 +445,10 @@ defineExpose({ back, pageTitle });
 </script>
 
 <style scoped>
-.material-list,
+.material-list {
+  gap: 22rpx;
+  padding-bottom: 32rpx;
+}
 .material-card {
   display: grid;
   gap: 22rpx;

@@ -1,40 +1,44 @@
 <template>
-  <view class="body closure-page">
-    <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-    <view v-if="loaded && canSubmit" class="card closure-card">
-      <text class="heading">申请注销账号</text>
-      <text class="description">提交后由工作人员审核。请先处理未完成的汇款和退款。</text>
-      <textarea v-model="reason" maxlength="300" class="closure-reason" placeholder="注销原因（选填）" :disabled="busy" />
-      <button class="primary" :disabled="busy" @tap="confirm">提交注销申请</button>
+  <RemitRefreshScroll :refresh="() => load(page)">
+    <view class="body closure-page remit-scroll-body">
+      <text v-if="error" class="description offer" role="alert">{{ error }}</text>
+      <view v-if="loaded && canSubmit" class="card closure-card">
+        <text class="heading">申请注销账号</text>
+        <text class="description">提交后由工作人员审核。请先处理未完成的汇款和退款。</text>
+        <textarea v-model="reason" maxlength="300" class="closure-reason" placeholder="注销原因（选填）" :disabled="busy" />
+        <button class="primary" :disabled="busy" @tap="confirm">提交注销申请</button>
+      </view>
+      <RemitEmptyState v-if="loaded && !busy && !items.length && !error" title="暂无注销记录" />
+      <text v-if="items.length" class="heading">注销申请记录</text>
+      <view v-for="item in items" :key="item.id" class="card closure-card">
+        <view class="line"><text>申请 #{{ item.id }}</text><text class="pill">{{ labels[item.status] }}</text></view>
+        <text class="description">{{ new Date(item.created_at).toLocaleString() }}</text>
+        <text v-if="item.reason" class="description">{{ item.reason }}</text>
+        <text v-if="item.review_note" class="description">审核说明：{{ item.review_note }}</text>
+        <text v-if="item.reviewed_at" class="description">{{ new Date(item.reviewed_at).toLocaleString() }}</text>
+        <template v-if="item.status === 'approved'">
+          <view class="line">
+            <text>注销执行</text>
+            <text>{{ executionLabels[item.execution_status ?? 'not_started'] || '待核实' }}</text>
+          </view>
+          <text v-if="item.execution_note" class="description">{{ item.execution_note }}</text>
+          <text v-if="item.executed_at" class="description">完成时间 {{ new Date(item.executed_at).toLocaleString() }}</text>
+        </template>
+      </view>
+      <view v-if="pages > 1" class="line">
+        <button class="inline-action" :disabled="busy || page === 1" @tap="load(page - 1)">上一页</button>
+        <text>{{ page }} / {{ pages }}</text>
+        <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
+      </view>
     </view>
-    <text v-if="items.length" class="heading">注销申请记录</text>
-    <view v-for="item in items" :key="item.id" class="card closure-card">
-      <view class="line"><text>申请 #{{ item.id }}</text><text class="pill">{{ labels[item.status] }}</text></view>
-      <text class="description">{{ new Date(item.created_at).toLocaleString() }}</text>
-      <text v-if="item.reason" class="description">{{ item.reason }}</text>
-      <text v-if="item.review_note" class="description">审核说明：{{ item.review_note }}</text>
-      <text v-if="item.reviewed_at" class="description">{{ new Date(item.reviewed_at).toLocaleString() }}</text>
-      <template v-if="item.status === 'approved'">
-        <view class="line">
-          <text>注销执行</text>
-          <text>{{ executionLabels[item.execution_status ?? 'not_started'] || '待核实' }}</text>
-        </view>
-        <text v-if="item.execution_note" class="description">{{ item.execution_note }}</text>
-        <text v-if="item.executed_at" class="description">完成时间 {{ new Date(item.executed_at).toLocaleString() }}</text>
-      </template>
-    </view>
-    <view v-if="pages > 1" class="line">
-      <button class="inline-action" :disabled="busy || page === 1" @tap="load(page - 1)">上一页</button>
-      <text>{{ page }} / {{ pages }}</text>
-      <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
-    </view>
-    <button class="inline-action accent" :disabled="busy" @tap="load(page)">{{ busy ? '请稍候' : '刷新记录' }}</button>
-  </view>
+  </RemitRefreshScroll>
 </template>
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 import request, { UnauthorizedError } from '@/request/http';
+import RemitEmptyState from './RemitEmptyState.vue';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
 
 const labels = { pending: '待审核', approved: '审核通过', rejected: '审核未通过' };
 const executionLabels: Record<string, string> = {
@@ -123,7 +127,7 @@ onUnmounted(() => { active = false; });
 
 <style scoped lang="scss">
 @use './remit.scss';
-.closure-page { display: flex; flex-direction: column; gap: 28rpx; }
+.closure-page { gap: 28rpx; padding-bottom: 32rpx; }
 .closure-card { display: grid; gap: 20rpx; padding: 28rpx; overflow-wrap: anywhere; }
 .closure-reason { box-sizing: border-box; width: 100%; height: 150rpx; padding: 20rpx; background: #f5f5fa; border-radius: 20rpx; }
 </style>

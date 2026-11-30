@@ -244,8 +244,8 @@
           >
         </view>
         <view class="footer"
-          ><button role="button" tabindex="0" class="primary" @tap="confirmNotices">
-            {{ noticeOnboarding ? "同意并继续" : "返回" }}</button
+          ><button v-if="noticeOnboarding" role="button" tabindex="0" class="primary" @tap="confirmNotices">
+            同意并继续</button
           ><button role="button" tabindex="0" class="secondary" @tap="showAgreement('terms')">
             查看完整协议
           </button></view
@@ -289,7 +289,7 @@
         @order-information="setOrderInformation"
         @read-notifications="markRead"
         @send-message="sendPreviewMessage"
-        @refresh-chat="refreshSupportMessages()"
+        :refresh-chat="() => refreshSupportMessages()"
         @logout="logoutRemit"
         @select-document="documentType = $event"
         @select-payment="payment = $event"
@@ -315,7 +315,8 @@
     </view>
     <view v-if="countryOpen" class="sheet-overlay country-overlay">
       <view class="sheet-scrim" aria-hidden="true" @tap="closeSheet" />
-      <view v-if="countryOpen" class="sheet country-sheet" role="dialog" aria-modal="true" aria-label="选择国家">
+      <view class="sheet country-sheet" :class="{ 'country-sheet-empty': !showsSpain }"
+        role="dialog" aria-modal="true" aria-label="选择国家">
         <view class="top">
           <button
             role="button"
@@ -338,7 +339,7 @@
         <button v-if="showsSpain" role="button" tabindex="0" class="country-choice inline" @tap="closeSheet">
           <text>西班牙</text><view class="spain-flag" /><text>+34</text>
         </button>
-        <text v-else class="country-search">没有匹配的可用国家或区号</text>
+        <RemitEmptyState v-else title="没有匹配的可用国家或区号" />
       </view>
     </view>
   </view>
@@ -354,6 +355,7 @@ import { sessionService } from "@/shared/session/application/SessionService";
 import { getErrorMessage } from "@/shared/utils/error";
 import RemitPrototype from "./RemitPrototype.vue";
 import RemitLocalSession from "./RemitLocalSession.vue";
+import RemitEmptyState from "./RemitEmptyState.vue";
 import { screens } from "./prototypeScreens";
 import { createIdentityNotification, createOrderNotification, notifications, orders } from "./previewContent";
 import {
@@ -606,18 +608,21 @@ function openCountryPicker() {
 }
 
 function chooseCoupon() {
-  const options: Array<{ label: string; select: () => void }> = [
-    { label: "不使用优惠券", select: () => { coupon.value = "none"; } },
-  ];
+  const options: Array<{ label: string; select: () => void }> = [];
   if (!usedCoupons.value.has("first")) {
-    options.unshift({ label: "使用新用户优惠券", select: () => { coupon.value = "first"; } });
+    options.push({ label: "使用新用户优惠券", select: () => { coupon.value = "first"; } });
   }
   if (!usedCoupons.value.has("code")) {
     options.push({ label: "输入演示优惠码", select: redeemCoupon });
   }
+  if (!options.length) {
+    uni.showToast({ title: "暂无可用优惠券", icon: "none" });
+    return;
+  }
   uni.showActionSheet({
     itemList: options.map((option) => option.label),
     success: ({ tapIndex }) => options[tapIndex]?.select(),
+    fail: ({ errMsg }) => { if (errMsg.includes("cancel")) coupon.value = "none"; },
   });
 }
 

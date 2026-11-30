@@ -7,7 +7,7 @@
       <button v-if="kind === 'privacy'" size="mini" @tap="showBundledPrivacy = true">查看内置隐私政策</button>
     </template>
     <text v-else-if="!loading && document" class="agreement-body" selectable>{{ document.body }}</text>
-    <text v-else-if="!loading">{{ title }}尚未发布</text>
+    <RemitEmptyState v-else-if="!loading" class="agreement-empty" :title="title + '尚未发布'" />
   </view>
 </template>
 
@@ -15,6 +15,7 @@
 import { computed, ref } from 'vue';
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import request from '@/request/http';
+import RemitEmptyState from './RemitEmptyState.vue';
 import { useRemitLoading } from './useRemitLoading';
 
 interface PublishedDocument {
@@ -59,5 +60,6 @@ onHide(() => { pageVisible.value = false; });
 
 <style scoped>
 .agreement-content { display: flex; flex-direction: column; gap: 24rpx; padding: 36rpx; }
+.agreement-empty { min-height: calc(100vh - 72rpx); }
 .agreement-body { font-size: 30rpx; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

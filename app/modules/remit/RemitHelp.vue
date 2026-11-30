@@ -16,7 +16,7 @@
       <input v-model="search" placeholder="搜索问题，例如“多久到账”" aria-label="搜索常见问题" />
     </view>
     <text class="help-label">常见问题</text>
-    <text v-if="!questions.length" class="description">没有匹配的问题</text>
+    <RemitEmptyState v-if="!questions.length" title="没有匹配的问题" />
     <view v-for="question in questions" :key="question.title" class="card help-question">
       <button
         class="line help-question-button" :aria-expanded="activeQuestion === question.title"
@@ -37,6 +37,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { faq } from './previewContent';
+import RemitEmptyState from './RemitEmptyState.vue';
 
 defineEmits<{ contact: [] }>();
 const search = ref('');

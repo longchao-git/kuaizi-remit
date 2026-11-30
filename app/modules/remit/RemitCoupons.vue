@@ -1,28 +1,28 @@
 <template>
-  <view class="body">
-    <view class="line redemption">
-      <input v-model="code" maxlength="64" placeholder="输入优惠码" aria-label="优惠码" @confirm="claim" />
-      <button class="inline-action accent" :disabled="busy || !code.trim()" @tap="claim">兑换</button>
+  <RemitRefreshScroll :refresh="() => load(page, false)">
+    <view class="body coupon-list remit-scroll-body">
+      <view class="line redemption">
+        <input v-model="code" maxlength="64" placeholder="输入优惠码" aria-label="优惠码" @confirm="claim" />
+        <button class="inline-action accent" :disabled="busy || !code.trim()" @tap="claim">兑换</button>
+      </view>
+      <text v-if="error" class="description offer" role="alert">{{ error }}</text>
+      <RemitEmptyState v-if="!error && hasLoaded && !busy && !items.length" title="暂无优惠券" image="/static/remit/coupon.svg" />
+      <view v-for="item in items" :key="item.id" class="card coupon">
+        <text>{{ item.title }}</text>
+        <text v-if="item.title !== couponBenefit(item)" class="description">{{ couponBenefit(item) }}</text>
+        <text v-if="item.payout_method" class="description">适用{{ item.payout_method === 'wechat' ? '微信' : '银行卡' }}收款</text>
+        <text class="description">有效期至 {{ formatRemitTimestamp(item.expires_at) }}</text>
+        <button v-if="item.status === 'available'" class="inline-action accent" :disabled="busy" @tap="$emit('select', item)">使用此券</button>
+        <button v-else-if="item.status === 'pending_claim'" class="inline-action accent" :disabled="busy" @tap="claimOffer(item.id)">领取优惠券</button>
+        <text v-else class="description">{{ labels[item.status] }}</text>
+      </view>
+      <view v-if="pages > 1" class="line">
+        <button class="inline-action" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
+        <text>{{ page }} / {{ pages }}</text>
+        <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
+      </view>
     </view>
-    <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-    <text v-else-if="hasLoaded && !busy && !items.length" class="description">暂无优惠券</text>
-    <button class="inline-action accent" :disabled="busy" @tap="$emit('select', null)">不使用优惠券</button>
-    <view v-for="item in items" :key="item.id" class="card coupon">
-      <text>{{ item.title }}</text>
-      <text v-if="item.title !== couponBenefit(item)" class="description">{{ couponBenefit(item) }}</text>
-      <text v-if="item.payout_method" class="description">适用{{ item.payout_method === 'wechat' ? '微信' : '银行卡' }}收款</text>
-      <text class="description">有效期至 {{ formatRemitTimestamp(item.expires_at) }}</text>
-      <button v-if="item.status === 'available'" class="inline-action accent" :disabled="busy" @tap="$emit('select', item)">使用此券</button>
-      <button v-else-if="item.status === 'pending_claim'" class="inline-action accent" :disabled="busy" @tap="claimOffer(item.id)">领取优惠券</button>
-      <text v-else class="description">{{ labels[item.status] }}</text>
-    </view>
-    <view v-if="pages > 1" class="line">
-      <button class="inline-action" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
-      <text>{{ page }} / {{ pages }}</text>
-      <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
-    </view>
-    <button v-if="error" class="inline-action accent" :disabled="busy" @tap="load(page)">重新加载</button>
-  </view>
+  </RemitRefreshScroll>
 </template>
 
 <script setup lang="ts">
@@ -31,12 +31,15 @@ import request, { UnauthorizedError } from '@/request/http';
 import { couponBenefit, type MemberCoupon } from './memberCoupon';
 import { formatRemitTimestamp } from './previewOrder';
 import { useRemitLoading } from './useRemitLoading';
+import RemitEmptyState from './RemitEmptyState.vue';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
 
 const props = defineProps<{ pageVisible: boolean }>();
-const emit = defineEmits<{ expired: []; select: [coupon: MemberCoupon | null] }>();
+const emit = defineEmits<{ expired: []; select: [coupon: MemberCoupon] }>();
 const options = { handleUnauthorized: false };
 const busy = ref(false);
-useRemitLoading(() => busy.value && props.pageVisible);
+const foregroundBusy = ref(false);
+useRemitLoading(() => foregroundBusy.value && props.pageVisible);
 const hasLoaded = ref(false);
 const error = ref('');
 const code = ref('');
@@ -57,9 +60,10 @@ async function query(next: number) {
   pages.value = result.total_pages;
 }
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, showLoading = true) {
   if (!active || busy.value) return;
   busy.value = true;
+  foregroundBusy.value = showLoading;
   error.value = '';
   try {
     await action();
@@ -68,12 +72,13 @@ async function run(action: () => Promise<void>) {
     if (reason instanceof UnauthorizedError) emit('expired');
     error.value = reason instanceof Error ? reason.message : '操作失败，请重试';
   } finally {
+    foregroundBusy.value = false;
     busy.value = false;
   }
 }
 
-function load(next: number) {
-  return run(() => query(next));
+function load(next: number, showLoading = true) {
+  return run(() => query(next), showLoading);
 }
 
 async function claim() {
@@ -110,6 +115,7 @@ onUnmounted(() => { active = false; });
 </script>
 
 <style scoped lang="scss">
+.coupon-list { padding-bottom: 32rpx; }
 .redemption { gap: 16rpx; margin-bottom: 24rpx; }
 .redemption input { min-width: 0; flex: 1; padding: 16rpx; border-radius: 16rpx; background: #fff; }
 .coupon { display: grid; gap: 12rpx; margin: 16rpx 0; padding: 20rpx; overflow-wrap: anywhere; }

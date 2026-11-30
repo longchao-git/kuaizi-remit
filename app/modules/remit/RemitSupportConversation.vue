@@ -1,9 +1,9 @@
 <template>
   <view class="prototype chat-body">
     <text v-if="status" class="description" role="alert">{{ status }}</text>
-    <scroll-view class="chat-scroll support-scroll" scroll-y :scroll-into-view="scrollTarget">
-      <view class="chat">
-        <text v-if="!messages.length && !status" class="description">暂无消息</text>
+    <RemitRefreshScroll class="chat-scroll support-scroll" :scroll-into-view="scrollTarget" :refresh="refresh">
+      <view class="chat remit-scroll-body">
+        <RemitEmptyState v-if="!messages.length && !status" title="暂无消息" image="/static/remit/mail.svg" />
         <template v-for="{ message, timestamp } in entries" :key="message.id">
           <text v-if="timestamp" class="chat-date">{{ timestamp }}</text>
           <text :id="`local-chat-${message.id}`" class="bubble" :class="{ own: message.sender === 'member' }">
@@ -11,7 +11,7 @@
           </text>
         </template>
       </view>
-    </scroll-view>
+    </RemitRefreshScroll>
     <view class="line chat-input chat-footer">
       <input v-model="draft" placeholder="输入客服消息" aria-label="输入客服消息" maxlength="500" @confirm="submit" />
       <button class="inline-action accent" :disabled="!draft.trim() || sending" @tap="submit">发送</button>
@@ -23,12 +23,15 @@
 import { computed, ref } from 'vue';
 import type { SupportMessage } from './useSupportChat';
 import { formatRemitTimestamp, localDateKey } from './previewOrder';
+import RemitEmptyState from './RemitEmptyState.vue';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
 
 const props = defineProps<{
   status: string;
   sending: boolean;
   messages: SupportMessage[];
   send: (body: string) => Promise<boolean>;
+  refresh: () => Promise<void>;
 }>();
 const draft = ref('');
 const entries = computed(() => {

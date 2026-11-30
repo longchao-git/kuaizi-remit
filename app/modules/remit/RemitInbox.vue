@@ -1,43 +1,44 @@
 <template>
-  <view class="inbox">
-    <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-    <text v-else-if="hasLoaded && !busy && !displayed.length" class="description">暂无消息</text>
+  <RemitRefreshScroll :refresh="() => load(page, false)">
+    <view class="inbox remit-scroll-body">
+      <text v-if="error" class="description offer" role="alert">{{ error }}</text>
+      <RemitEmptyState v-else-if="hasLoaded && !busy && !displayed.length" title="暂无消息" image="/static/remit/mail.svg" />
 
-    <template v-for="{ item, icon, dateLabel, timeLabel } in datedNotices" :key="item.reference ?? item.id">
-      <text v-if="dateLabel" class="inbox-date">{{ dateLabel }}</text>
-      <view class="card inbox-item">
-        <button
-          class="inbox-entry"
-          :aria-label="item.read_at ? undefined : '未读：' + item.title"
-          :disabled="busy"
-          @tap="openNotice(item)"
-        >
-          <view class="inbox-icon" :class="'inbox-icon--' + icon" aria-hidden="true">
-            <view v-if="icon === 'arrival'" class="inbox-check" />
-            <text v-else-if="icon === 'payment'" class="inbox-symbol">€</text>
-            <text v-else-if="icon === 'security'" class="inbox-symbol">!</text>
-            <image v-else :src="noticeImages[icon]" mode="aspectFit" />
+      <template v-for="{ item, icon, dateLabel, timeLabel } in datedNotices" :key="item.reference ?? item.id">
+        <text v-if="dateLabel" class="inbox-date">{{ dateLabel }}</text>
+        <view class="card inbox-item">
+          <button
+            class="inbox-entry"
+            :aria-label="item.read_at ? undefined : '未读：' + item.title"
+            :disabled="busy"
+            @tap="openNotice(item)"
+          >
+            <view class="inbox-icon" :class="'inbox-icon--' + icon" aria-hidden="true">
+              <view v-if="icon === 'arrival'" class="inbox-check" />
+              <text v-else-if="icon === 'payment'" class="inbox-symbol">€</text>
+              <text v-else-if="icon === 'security'" class="inbox-symbol">!</text>
+              <image v-else :src="noticeImages[icon]" mode="aspectFit" />
+            </view>
+            <view class="inbox-copy">
+              <text class="inbox-title">{{ item.title }}</text>
+              <text class="inbox-body">{{ item.body }}</text>
+              <text class="inbox-time">{{ timeLabel }}</text>
+            </view>
+            <view v-if="!item.read_at" class="inbox-unread" aria-hidden="true" />
+          </button>
+          <view v-if="hasExtraLink(item)" class="inbox-item-actions">
+            <button v-if="item.material_reference && item.support_ticket_id" class="inline-action accent" :disabled="busy" @tap="openTicket(item)">查看工单</button>
+            <button v-if="item.order_reference" class="inline-action accent" :disabled="busy" @tap="openOrder(item)">查看订单</button>
           </view>
-          <view class="inbox-copy">
-            <text class="inbox-title">{{ item.title }}</text>
-            <text class="inbox-body">{{ item.body }}</text>
-            <text class="inbox-time">{{ timeLabel }}</text>
-          </view>
-          <view v-if="!item.read_at" class="inbox-unread" aria-hidden="true" />
-        </button>
-        <view v-if="hasExtraLink(item)" class="inbox-item-actions">
-          <button v-if="item.material_reference && item.support_ticket_id" class="inline-action accent" :disabled="busy" @tap="openTicket(item)">查看工单</button>
-          <button v-if="item.order_reference" class="inline-action accent" :disabled="busy" @tap="openOrder(item)">查看订单</button>
         </view>
+      </template>
+      <view v-if="pages > 1" class="line inbox-actions">
+        <button class="inline-action accent" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
+        <text class="description">{{ page }} / {{ pages }}</text>
+        <button class="inline-action accent" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
       </view>
-    </template>
-    <view v-if="pages > 1" class="line inbox-actions">
-      <button class="inline-action accent" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
-      <text class="description">{{ page }} / {{ pages }}</text>
-      <button class="inline-action accent" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
     </view>
-    <button class="inline-action accent inbox-refresh" :disabled="busy" @tap="load(1)">刷新</button>
-  </view>
+  </RemitRefreshScroll>
 </template>
 
 <script setup lang="ts">
@@ -45,6 +46,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import request, { UnauthorizedError } from '@/request/http';
 import { formatRemitTimestamp, localDateKey } from './previewOrder';
 import { useRemitLoading } from './useRemitLoading';
+import RemitEmptyState from './RemitEmptyState.vue';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
 
 type Notice = {
   id: number;
@@ -282,8 +285,6 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .inbox {
-  display: grid;
-  align-content: start;
   gap: 24rpx;
   padding: 44rpx 40rpx 32rpx;
 }
@@ -377,8 +378,5 @@ onUnmounted(() => {
   gap: 18rpx;
   flex-wrap: wrap;
   margin: 0 30rpx 12rpx 138rpx;
-}
-.inbox-refresh {
-  justify-self: start;
 }
 </style>

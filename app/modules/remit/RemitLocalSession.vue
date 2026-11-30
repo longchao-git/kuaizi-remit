@@ -1,12 +1,12 @@
 <template>
   <view
     class="remit remit-session"
-    :class="{ 'remit-home': onHome, 'remit-figma-surface': usesFigmaSurface, 'remit-reference-surface': usesReferenceSurface }"
+    :class="{ 'remit-home': onHome, 'remit-figma-surface': usesFigmaSurface, 'remit-reference-surface': usesReferenceSurface,
+      'session-has-header': !onHome, 'session-figma-header': usesFigmaSurface && !orderView?.hasWhiteHeader }"
     data-mode="local-session"
     :data-screen="chatOpen ? 36 : undefined"
   >
-    <view v-if="!member || subPageOpen || profileOpen" class="top session-top"
-      :class="{ 'figma-session-top': usesFigmaSurface && !orderView?.hasWhiteHeader }">
+    <view v-if="!onHome" class="top session-top">
       <button
         v-if="showBack && !orderView?.showingSentResult" class="back-hit" role="button" tabindex="0" aria-label="返回"
         :disabled="Boolean(confirmation) && busy" @tap="back"
@@ -23,7 +23,6 @@
         </text>
       </view>
       <text v-else>{{ pageTitle }}</text>
-      <button v-if="chatOpen && (!live || status)" class="top-action" @tap="refresh()">刷新</button>
       <button
         v-if="profileOpen && !subPageOpen"
         class="icon-control profile-settings"
@@ -38,7 +37,7 @@
     </view>
 
     <RemitInbox
-      v-if="inboxOpen" v-show="inboxVisible" ref="inbox" class="session-content"
+      v-if="inboxOpen" v-show="inboxVisible" ref="inbox"
       :page-visible="props.pageVisible && inboxVisible" :target-notice="targetNotice" @expired="expire"
       @unread="inboxCount = $event" @ticket="openTicket" @order="openNoticeOrder" @material="openNoticeMaterial" />
     <RemitHelp v-if="helpOpen" v-show="!chatOpen" class="session-content" @contact="chatOpen = true" />
@@ -135,7 +134,7 @@
             <view class="payout-selection-mark" aria-hidden="true" />
           </button>
         </view>
-        <text v-else class="description">当前没有已核验的本人到账账户</text>
+        <RemitEmptyState v-else title="当前没有已核验的本人到账账户" image="/static/remit/bank-card.svg" />
         <button class="card payout-selection-option payout-management" :disabled="busy" @tap="payoutDraftsOpen = true">
           <text class="payout-selection-icon" aria-hidden="true">+</text>
           <view class="payout-selection-label">
@@ -168,31 +167,30 @@
       @confirm="submitOrder"
       @account="confirmOrder(confirmation.quote)"
       @payment="paymentEditor = confirmation.quote.payment_method"
-      @edit="back"
     />
-    <RemitCoupons v-else-if="couponsOpen" class="session-content" :page-visible="props.pageVisible"
+    <RemitCoupons v-else-if="couponsOpen" :page-visible="props.pageVisible"
       @select="selectCoupon" @expired="expire" />
-    <RemitDrafts v-else-if="draftsOpen" class="session-content" :page-visible="props.pageVisible"
+    <RemitDrafts v-else-if="draftsOpen" :page-visible="props.pageVisible"
       @resume="resumeDraft" @expired="expire" />
     <RemitOrders
       v-else-if="ordersOpen && !ticketsOpen" ref="orderView" :initial-order="returnOrder" :detail-only="inboxOpen"
       :page-visible="props.pageVisible"
       @expired="expire" @detail="orderDetail = $event" @support="supportForOrder"
-      @leave="back" @remit="startAnotherRemit"
+      @remit="startAnotherRemit"
     />
     <RemitTickets v-else-if="ticketsOpen" ref="tickets"
       :initial-ticket="noticeTicket" :order-reference="ticketOrder" :page-visible="props.pageVisible" @expired="expire" />
-    <RemitPayoutDrafts v-else-if="payoutDraftsOpen" ref="payoutDraftsView" class="session-content" @expired="expire" />
+    <RemitPayoutDrafts v-else-if="payoutDraftsOpen" ref="payoutDraftsView" @expired="expire" />
     <RemitMaterials
       v-else-if="materialsOpen" ref="materialsView" :target-reference="materialTarget"
-      class="session-content"
       @expired="expire" @leave="closeMaterials"
     />
-    <RemitClosure v-else-if="closureOpen" class="session-content" @expired="expire" />
+    <RemitClosure v-else-if="closureOpen" @expired="expire" />
     <template v-else-if="kycOpen || chatOpen">
       <RemitKyc v-if="kycOpen" v-show="!chatOpen" class="session-content" :page-visible="props.pageVisible && !chatOpen"
         @expired="expire" @home="leaveKycForHome" @support="chatOpen = true" />
-      <RemitSupportConversation v-if="chatOpen" :messages="messages" :sending="sending" :status="status" :send="send" />
+      <RemitSupportConversation v-if="chatOpen" :messages="messages" :sending="sending" :status="status"
+        :send="send" :refresh="() => refresh()" />
     </template>
     <view v-else-if="settingsOpen" class="body account-content settings-content session-content">
       <text class="account-section-title">账户与安全</text>
@@ -409,6 +407,7 @@ import RemitTickets from './RemitTickets.vue';
 import RemitKyc from './RemitKyc.vue';
 import RemitClosure from './RemitClosure.vue';
 import RemitPayoutDrafts from './RemitPayoutDrafts.vue';
+import RemitEmptyState from './RemitEmptyState.vue';
 import type { MemberCoupon } from './memberCoupon';
 import { declarationError, emptyDeclaration, fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';
 import { pendingNotice, syncMemberPush } from './memberPush';
@@ -687,6 +686,7 @@ function back() {
     helpOpen.value = false;
   } else if (couponsOpen.value) {
     couponsOpen.value = false;
+    if (!profileOpen.value) selectedCoupon.value = null;
   } else if (draftsOpen.value) {
     draftsOpen.value = false;
   } else if (ticketsOpen.value) {
@@ -874,7 +874,7 @@ async function claimHomeOffer() {
   }
 }
 
-function selectCoupon(coupon: MemberCoupon | null) {
+function selectCoupon(coupon: MemberCoupon) {
   selectedCoupon.value = coupon;
   couponsOpen.value = false;
   profileOpen.value = false;
@@ -1361,14 +1361,20 @@ onMounted(() => {
 }
 .session-top {
   flex-shrink: 0;
-  background: #fff;
+  background: var(--remit-header-surface);
   border-bottom: 1rpx solid #e7e7ef;
+}
+.session-has-header {
+  --remit-header-surface: #fff;
+}
+.session-figma-header {
+  --remit-header-surface: var(--remit-light-surface);
 }
 .remit-reference-surface .session-top {
   color: #171820;
   font-weight: 700;
 }
-.figma-session-top { border-color: transparent; background: var(--remit-light-surface); }
+.session-figma-header .session-top { border-color: transparent; }
 .profile-settings {
   position: absolute;
   inset: 0 12rpx 0 auto;

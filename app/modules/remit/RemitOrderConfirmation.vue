@@ -57,8 +57,7 @@
     <view class="footer confirmation-actions">
       <text v-if="expired" class="hint offer" role="alert">报价已过期，请返回重新报价</text>
       <text v-else-if="error" class="hint offer" role="alert">{{ error }}</text>
-      <button v-if="expired" class="primary" :disabled="busy" @tap="$emit('edit')">返回重新报价</button>
-      <button v-else class="primary" :disabled="busy" @tap="confirm">{{ busy ? '提交中…' : '确认下单' }}</button>
+      <button v-if="!expired" class="primary" :disabled="busy" @tap="confirm">{{ busy ? '提交中…' : '确认下单' }}</button>
     </view>
   </view>
 </template>
@@ -90,7 +89,7 @@ const props = defineProps<{
   error: string;
   pageVisible: boolean;
 }>();
-const emit = defineEmits<{ confirm: []; edit: []; account: []; payment: [] }>();
+const emit = defineEmits<{ confirm: []; account: []; payment: [] }>();
 const payments = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '银行卡付款' };
 const clock = ref(Date.now());
 const expired = computed(() => !props.quote.expires_at || clock.value >= props.quote.expires_at * 1000);

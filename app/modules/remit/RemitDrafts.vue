@@ -1,23 +1,24 @@
 <template>
-  <view class="body draft-list">
-    <text v-if="error" class="description offer" role="alert">{{ error }}</text>
-    <text v-else-if="hasLoaded && !busy && !items.length" class="description">暂无汇款草稿</text>
-    <view v-for="draft in items" :key="draft.record_no" class="card draft-card">
-      <text class="draft-amount">€{{ formatAmount(draft.principal_minor) }}</text>
-      <text class="description">{{ payments[draft.payment_method] }} · {{ payouts[draft.payout_method] }}</text>
-      <text class="description">{{ formatRemitTimestamp(draft.draft_saved_at) }}</text>
-      <view class="line">
-        <button class="inline-action accent" :disabled="busy" @tap="$emit('resume', draft)">继续试算</button>
-        <button class="inline-action" :disabled="busy" @tap="confirmRemove(draft)">移除草稿</button>
+  <RemitRefreshScroll :refresh="() => load(page, false)">
+    <view class="body draft-list remit-scroll-body">
+      <text v-if="error" class="description offer" role="alert">{{ error }}</text>
+      <RemitEmptyState v-else-if="hasLoaded && !busy && !items.length" title="暂无汇款草稿" />
+      <view v-for="draft in items" :key="draft.record_no" class="card draft-card">
+        <text class="draft-amount">€{{ formatAmount(draft.principal_minor) }}</text>
+        <text class="description">{{ payments[draft.payment_method] }} · {{ payouts[draft.payout_method] }}</text>
+        <text class="description">{{ formatRemitTimestamp(draft.draft_saved_at) }}</text>
+        <view class="line">
+          <button class="inline-action accent" :disabled="busy" @tap="$emit('resume', draft)">继续试算</button>
+          <button class="inline-action" :disabled="busy" @tap="confirmRemove(draft)">移除草稿</button>
+        </view>
+      </view>
+      <view v-if="pages > 1" class="line">
+        <button class="inline-action" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
+        <text>{{ page }} / {{ pages }}</text>
+        <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
       </view>
     </view>
-    <view v-if="pages > 1" class="line">
-      <button class="inline-action" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
-      <text>{{ page }} / {{ pages }}</text>
-      <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
-    </view>
-    <button v-if="error" class="inline-action accent" :disabled="busy" @tap="load(page)">重新加载</button>
-  </view>
+  </RemitRefreshScroll>
 </template>
 
 <script lang="ts">
@@ -37,13 +38,16 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import request, { UnauthorizedError } from '@/request/http';
 import { formatAmount, formatRemitTimestamp } from './previewOrder';
 import { useRemitLoading } from './useRemitLoading';
+import RemitEmptyState from './RemitEmptyState.vue';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
 
 const props = defineProps<{ pageVisible: boolean }>();
 const emit = defineEmits<{ expired: []; resume: [draft: RemitDraft] }>();
 const items = ref<RemitDraft[]>([]);
 const hasLoaded = ref(false);
 const busy = ref(false);
-useRemitLoading(() => busy.value && props.pageVisible);
+const foregroundBusy = ref(false);
+useRemitLoading(() => foregroundBusy.value && props.pageVisible);
 const error = ref('');
 const page = ref(1);
 const pages = ref(0);
@@ -52,9 +56,10 @@ const payments = { sepa: 'SEPA 转账', applePay: 'Apple Pay', card: '银行卡�
 const payouts = { wechat: '微信收款', bank: '银行卡收款' };
 let active = true;
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, showLoading = true) {
   if (!active || busy.value) return;
   busy.value = true;
+  foregroundBusy.value = showLoading;
   error.value = '';
   try {
     await action();
@@ -63,6 +68,7 @@ async function run(action: () => Promise<void>) {
     if (reason instanceof UnauthorizedError) emit('expired');
     else error.value = reason instanceof Error ? reason.message : '操作失败，请重试';
   } finally {
+    foregroundBusy.value = false;
     busy.value = false;
   }
 }
@@ -82,8 +88,8 @@ async function query(next: number) {
   pages.value = result.total_pages;
 }
 
-function load(next: number) {
-  void run(() => query(next));
+function load(next: number, showLoading = true) {
+  return run(() => query(next), showLoading);
 }
 
 function confirmRemove(draft: RemitDraft) {
@@ -106,7 +112,7 @@ onUnmounted(() => { active = false; });
 </script>
 
 <style scoped>
-.draft-list { display: grid; gap: 20rpx; }
+.draft-list { gap: 20rpx; padding-bottom: 32rpx; }
 .draft-card { display: grid; gap: 12rpx; padding: 22rpx; }
 .draft-amount { font-size: 34rpx; font-weight: 700; }
 </style>

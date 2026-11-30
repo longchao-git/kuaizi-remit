@@ -314,7 +314,7 @@
       </button>
     </template>
 
-    <text v-if="screen === 32 && !filteredOrders.length" class="description">暂无该状态的汇款订单</text>
+    <RemitEmptyState v-if="screen === 32 && !filteredOrders.length" title="暂无该状态的汇款订单" />
 
     <template v-if="screen === 34">
       <view v-for="group in notificationGroups" :key="group.label">
@@ -368,14 +368,13 @@
         </button>
         <text v-if="activeQuestion === item.title" class="answer">{{ item.answer }}</text>
       </view>
-      <text v-if="!filteredFaq.length" class="description">暂无匹配问题</text>
+      <RemitEmptyState v-if="!filteredFaq.length" title="暂无匹配问题" />
     </template>
 
     <template v-if="content.mode === 'chat'">
       <text class="chat-online">{{ serverChat ? (serverChatLive ? '实时更新' : '客服消息') : '● 客服会话演示' }}</text>
       <text v-if="serverChat && serverChatStatus" class="description">{{ serverChatStatus }}</text>
-      <button v-if="serverChat && (!serverChatLive || serverChatStatus)" role="button" tabindex="0" class="text-link chat-refresh" @tap="$emit('refresh-chat')">刷新消息</button>
-      <scroll-view class="chat-scroll" scroll-y :scroll-into-view="chatScrollTarget">
+      <RemitRefreshScroll class="chat-scroll" :enabled="serverChat" :scroll-into-view="chatScrollTarget" :refresh="refreshChat">
         <view class="chat">
           <template v-if="serverChat">
             <text v-for="message in serverMessages" :id="`chat-message-${message.id}`" :key="message.id" class="bubble" :class="{ own: message.sender === 'member' }">{{ message.body }}</text>
@@ -386,7 +385,7 @@
             <text v-for="(message, i) in messages" :id="`chat-demo-${i}`" :key="i" class="bubble own">{{ message }}</text>
           </template>
         </view>
-      </scroll-view>
+      </RemitRefreshScroll>
     </template>
 
     <template v-if="screen === 37">
@@ -471,7 +470,7 @@
     </view>
   </view>
 
-  <view v-if="content.actions" class="footer" :class="{
+  <view v-if="actions?.length" class="footer" :class="{
     'preview-flow-footer': [13, 16, 21, 22].includes(screen),
     'liveness-footer': screen === 16,
     'wallet-preview-footer': screen === 22 && payment === 1,
@@ -493,6 +492,8 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
+import RemitEmptyState from "./RemitEmptyState.vue";
+import RemitRefreshScroll from "./RemitRefreshScroll.vue";
 import { screens, transferIban } from "./prototypeScreens";
 import {
   accountSettings,
@@ -540,6 +541,7 @@ const props = defineProps<{
   serverChatLive: boolean;
   serverChatStatus: string;
   serverChatSending: boolean;
+  refreshChat: () => Promise<void>;
   documentType: number;
   payment: number;
   identitySettings: boolean;
@@ -557,7 +559,6 @@ const emit = defineEmits<{
   "order-information": [purpose: string, source: string];
   "read-notifications": [titles: string[]];
   "send-message": [message: string, onSent?: () => void];
-  "refresh-chat": [];
   logout: [];
   "select-document": [index: number];
   "select-payment": [index: number];
@@ -632,7 +633,7 @@ const status = computed(() =>
 );
 const activeStep = computed(() => content.value.activeStep);
 const steps = computed(() => content.value.steps);
-const actions = computed(() => content.value.actions);
+const actions = computed(() => props.screen === 18 && props.identitySettings ? undefined : content.value.actions);
 const details = computed(() => {
   const rows = [...(content.value.rows ?? [])];
   const order = props.order;
@@ -648,7 +649,6 @@ const details = computed(() => {
 });
 const primaryLabel = computed(() => {
   if (props.screen === 8 && props.accountSettingsMode) return "保存到账方式";
-  if (props.screen === 18 && props.identitySettings) return "返回";
   if (props.screen === 20) {
     const channel = ["使用银行转账", "使用 Apple Pay", "使用银行卡"][props.payment];
     return channel + " · " + euro(paymentTotal.value);
@@ -766,10 +766,6 @@ function follow(next: number, index: number) {
       return;
     }
     emit("order-information", purpose.value, source.value);
-  }
-  if (props.screen === 18 && props.identitySettings) {
-    emit("back");
-    return;
   }
   if (props.screen === 17 && next === 18) {
     emit("verify-identity");

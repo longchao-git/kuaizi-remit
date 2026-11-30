@@ -1,62 +1,64 @@
 <template>
-  <view class="body payout-drafts" :class="{ 'is-editing': editing }">
-    <text v-if="editing" class="heading payout-heading">
-      {{ revision ? '编辑收款资料' : form.payout_method === 'bank' ? '新增人民币到账账户' : '添加本人微信收款资料' }}
-    </text>
-    <text class="description">{{ editing ? '收款资料须与筷子闪汇实名认证信息一致。' : '收款资料保存后为待核验，暂不可用于付款。' }}</text>
-    <text v-if="error" class="offer description" role="alert">{{ error }}</text>
-    <template v-if="editing">
-      <view class="payout-editor">
-        <view class="line payout-methods">
-          <button class="secondary" :class="{ 'is-selected': form.payout_method === 'bank' }"
-            :aria-pressed="form.payout_method === 'bank'" :disabled="busy" @tap="form.payout_method = 'bank'">银行卡</button>
-          <button class="secondary" :class="{ 'is-selected': form.payout_method === 'wechat' }"
-            :aria-pressed="form.payout_method === 'wechat'" :disabled="busy" @tap="form.payout_method = 'wechat'">微信收款</button>
-        </view>
-        <view class="card payout-field payout-name-card">
-          <view class="payout-name-field">
-            <text>本人名字</text>
-            <input v-model="form.first_name" placeholder="与证件一致" aria-label="本人名字" maxlength="64" :disabled="busy" />
+  <RemitRefreshScroll :enabled="!editing" :refresh="() => load(page)">
+    <view class="body payout-drafts remit-scroll-body" :class="{ 'is-editing': editing }">
+      <text v-if="editing" class="heading payout-heading">
+        {{ revision ? '编辑收款资料' : form.payout_method === 'bank' ? '新增人民币到账账户' : '添加本人微信收款资料' }}
+      </text>
+      <text class="description">{{ editing ? '收款资料须与筷子闪汇实名认证信息一致。' : '收款资料保存后为待核验，暂不可用于付款。' }}</text>
+      <text v-if="error" class="offer description" role="alert">{{ error }}</text>
+      <template v-if="editing">
+        <view class="payout-editor">
+          <view class="line payout-methods">
+            <button class="secondary" :class="{ 'is-selected': form.payout_method === 'bank' }"
+              :aria-pressed="form.payout_method === 'bank'" :disabled="busy" @tap="form.payout_method = 'bank'">银行卡</button>
+            <button class="secondary" :class="{ 'is-selected': form.payout_method === 'wechat' }"
+              :aria-pressed="form.payout_method === 'wechat'" :disabled="busy" @tap="form.payout_method = 'wechat'">微信收款</button>
           </view>
-          <view class="payout-name-field">
-            <text>本人姓氏</text>
-            <input v-model="form.last_name" placeholder="与证件一致" aria-label="本人姓氏" maxlength="64" :disabled="busy" />
+          <view class="card payout-field payout-name-card">
+            <view class="payout-name-field">
+              <text>本人名字</text>
+              <input v-model="form.first_name" placeholder="与证件一致" aria-label="本人名字" maxlength="64" :disabled="busy" />
+            </view>
+            <view class="payout-name-field">
+              <text>本人姓氏</text>
+              <input v-model="form.last_name" placeholder="与证件一致" aria-label="本人姓氏" maxlength="64" :disabled="busy" />
+            </view>
           </view>
+          <view class="card payout-field">
+            <text>{{ form.payout_method === 'bank' ? '银行卡号' : '微信收款账号' }}</text>
+            <input v-model="form.account" placeholder="输入收款账号" aria-label="收款账号" maxlength="64" :disabled="busy" />
+            <text v-if="maskedAccount" class="description">已存账号 {{ maskedAccount }}；不更换账号时留空。</text>
+          </view>
+          <text class="payout-form-note">请使用本人账户。收款资料保存后需核验通过才能使用。</text>
         </view>
-        <view class="card payout-field">
-          <text>{{ form.payout_method === 'bank' ? '银行卡号' : '微信收款账号' }}</text>
-          <input v-model="form.account" placeholder="输入收款账号" aria-label="收款账号" maxlength="64" :disabled="busy" />
-          <text v-if="maskedAccount" class="description">已存账号 {{ maskedAccount }}；不更换账号时留空。</text>
+        <view class="payout-editor-actions">
+          <button class="primary" :disabled="busy" @tap="save">{{ busy ? '保存中…' : '保存待核验资料' }}</button>
         </view>
-        <text class="payout-form-note">请使用本人账户。收款资料保存后需核验通过才能使用。</text>
-      </view>
-      <view class="payout-editor-actions">
-        <button class="inline-action accent" :disabled="busy" @tap="back">取消编辑</button>
-        <button class="primary" :disabled="busy" @tap="save">{{ busy ? '保存中…' : '保存待核验资料' }}</button>
-      </view>
-    </template>
-    <template v-else>
-      <button class="primary" :disabled="busy" @tap="edit()">新增收款资料</button>
-      <text v-if="!busy && !rows.length && !error" class="description">暂无收款资料</text>
-      <view v-for="row in rows" :key="row.reference" class="card payout-form">
-        <view class="line"><text>{{ row.payout_method === 'bank' ? '银行卡' : '微信收款' }}</text><text class="pill">待核验</text></view>
-        <text>{{ row.first_name }} {{ row.last_name }}</text>
-        <text>{{ row.masked_account }}</text>
-        <button class="inline-action accent" :disabled="busy" @tap="edit(row)">编辑资料</button>
-      </view>
-      <view v-if="pages > 1" class="line">
-        <button class="inline-action" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
-        <text>{{ page }} / {{ pages }}</text>
-        <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
-      </view>
-      <button class="inline-action accent" :disabled="busy" @tap="load(page)">刷新</button>
-    </template>
-  </view>
+      </template>
+      <template v-else>
+        <button class="primary" :disabled="busy" @tap="edit()">新增收款资料</button>
+        <RemitEmptyState v-if="hasLoaded && !busy && !rows.length && !error" title="暂无收款资料" image="/static/remit/bank-card.svg" />
+        <view v-for="row in rows" :key="row.reference" class="card payout-form">
+          <view class="line"><text>{{ row.payout_method === 'bank' ? '银行卡' : '微信收款' }}</text><text class="pill">待核验</text></view>
+          <text>{{ row.first_name }} {{ row.last_name }}</text>
+          <text>{{ row.masked_account }}</text>
+          <button class="inline-action accent" :disabled="busy" @tap="edit(row)">编辑资料</button>
+        </view>
+        <view v-if="pages > 1" class="line">
+          <button class="inline-action" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
+          <text>{{ page }} / {{ pages }}</text>
+          <button class="inline-action" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
+        </view>
+      </template>
+    </view>
+  </RemitRefreshScroll>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import request, { UnauthorizedError, ValidationError } from '@/request/http';
+import RemitEmptyState from './RemitEmptyState.vue';
+import RemitRefreshScroll from './RemitRefreshScroll.vue';
 
 interface PayoutDraft {
   reference: string;
@@ -71,6 +73,7 @@ const emit = defineEmits<{ expired: [] }>();
 const path = 'app/remittance/payout-account-drafts';
 const options = { handleUnauthorized: false };
 const rows = ref<PayoutDraft[]>([]);
+const hasLoaded = ref(false);
 const form = ref({ first_name: '', last_name: '', account: '', payout_method: 'bank' as 'bank' | 'wechat' });
 const reference = ref('');
 const revision = ref<string>();
@@ -98,7 +101,9 @@ async function run(action: () => Promise<void>) {
     if (!active) return;
     if (reason instanceof UnauthorizedError) emit('expired');
     else if (reason instanceof ValidationError) error.value = '请检查姓名及收款账号，每项最多64字';
-    else error.value = reason instanceof Error ? reason.message : '收款资料操作失败，请重试';
+    else if (reason instanceof Error && reason.message === '收款资料已更新，请刷新后重新编辑') {
+      error.value = '收款资料已更新，请返回列表，下拉查看后重新编辑';
+    } else error.value = reason instanceof Error ? reason.message : '收款资料操作失败，请重试';
   } finally {
     busy.value = false;
   }
@@ -108,6 +113,7 @@ async function query(next: number) {
   const result = await request.get<{ list: PayoutDraft[]; page: number; total_pages: number }>(path, { page: next }, options);
   if (!active) return;
   rows.value = result.list;
+  hasLoaded.value = true;
   page.value = result.page;
   pages.value = result.total_pages;
 }
@@ -169,7 +175,8 @@ defineExpose({ back, pageTitle });
 </script>
 
 <style scoped>
-.payout-drafts, .payout-form { display: grid; gap: 20rpx; }
+.payout-drafts { gap: 20rpx; padding-bottom: 32rpx; }
+.payout-form { display: grid; gap: 20rpx; }
 .payout-form { padding: 24rpx; overflow-wrap: anywhere; }
 .payout-drafts.is-editing {
   display: flex;
@@ -218,8 +225,6 @@ defineExpose({ back, pageTitle });
   color: var(--remit-accent);
 }
 .payout-editor-actions {
-  display: grid;
-  gap: 10rpx;
   margin-inline: -8rpx;
   margin-top: auto;
 }
