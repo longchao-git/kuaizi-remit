@@ -79,10 +79,14 @@ onUnmounted(() => { active = false; });
 </script>
 
 <style scoped>
-.verified-accounts-content { padding: 32rpx 32rpx 72rpx; }
+.verified-accounts-content {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 32rpx 40rpx 72rpx;
+}
 .payout-note {
   display: block;
-  padding: 26rpx 32rpx;
+  padding: 26rpx 24rpx;
   border-radius: 28rpx;
   background: #e7f6ee;
   color: #267552;
@@ -91,7 +95,12 @@ onUnmounted(() => { active = false; });
 }
 .payout-group { display: grid; gap: 16rpx; margin-top: 28rpx; }
 .payout-group-title { color: #565965; font-size: 28rpx; }
-.payout-item { justify-content: flex-start; gap: 22rpx; min-height: 120rpx; padding: 16rpx 22rpx; }
+.payout-item {
+  justify-content: flex-start;
+  gap: 24rpx;
+  min-height: 120rpx;
+  padding: 16rpx 24rpx;
+}
 .payout-icon {
   display: grid;
   place-items: center;

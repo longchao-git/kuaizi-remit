@@ -121,7 +121,7 @@
         <button class="primary" @tap="saveDeclaration">{{ declarationEditor.quote ? '保存并继续' : '保存汇款信息' }}</button>
       </view>
     </view>
-    <view v-else-if="payoutSelection" class="payout-selection session-content">
+    <view v-else-if="payoutSelection" class="payout-selection payout-account-picker session-content">
       <view class="payout-selection-content">
         <text class="payout-selection-note">仅支持实名认证用户本人的到账账户，付款前将核验账户信息。</text>
         <text class="payout-section-title">{{ payoutMethod === 'wechat' ? '我的微信收款账户' : '我的银行卡' }}</text>
@@ -1359,12 +1359,15 @@ onMounted(() => {
 .payout-selection-content {
   padding: 32rpx 32rpx 0;
 }
+.payout-account-picker .payout-selection-content {
+  padding-inline: 40rpx;
+}
 .payout-selection-note {
   display: flex;
   align-items: center;
   box-sizing: border-box;
   min-height: 118rpx;
-  padding: 22rpx 26rpx;
+  padding: 22rpx 24rpx;
   border: 0;
   border-radius: 32rpx;
   background: #edf8f2;
@@ -1391,6 +1394,9 @@ onMounted(() => {
   color: #242733;
   text-align: left;
   line-height: 1.4;
+}
+.payout-account-picker .payout-selection-option {
+  padding-inline: 24rpx;
 }
 .payout-selection-option.is-selected {
   border-color: var(--remit-accent);
