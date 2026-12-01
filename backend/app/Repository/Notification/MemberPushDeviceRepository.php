@@ -13,6 +13,8 @@ use Laravel\Sanctum\PersonalAccessToken;
 /** @extends AbstractRepository<MemberPushDevice> */
 final class MemberPushDeviceRepository extends AbstractRepository
 {
+    private const ORDER_UPDATE_DEVICE_DAYS = 14;
+
     protected function model(): MemberPushDevice
     {
         return new MemberPushDevice;
@@ -45,23 +47,23 @@ final class MemberPushDeviceRepository extends AbstractRepository
     }
 
     /** @return array<int, array{id: int, token_id: int}> */
-    public function recipients(int $member): array
+    public function recipients(int $member, bool $orderUpdate): array
     {
-        return $this->active($member)->orderBy('id')->get(['id', 'token_id'])
+        return $this->eligibleDevices($member, $orderUpdate)->orderBy('id')->get(['id', 'token_id'])
             ->map(static fn (MemberPushDevice $device) => ['id' => $device->id, 'token_id' => $device->token_id])->all();
     }
 
-    public function recipient(int $member, int $device, int $token): ?MemberPushDevice
+    public function recipient(int $member, int $device, int $token, bool $orderUpdate): ?MemberPushDevice
     {
-        return $this->active($member)->where('token_id', $token)->find($device);
+        return $this->eligibleDevices($member, $orderUpdate)->where('token_id', $token)->find($device);
     }
 
-    private function active(int $member): Builder
+    /** 系统汇款进度按最近绑定时间筛选。令牌被撤销时仍由外键删除设备绑定。 */
+    private function eligibleDevices(int $member, bool $orderUpdate): Builder
     {
         $sessions = app(MemberSessionService::class);
         $tokens = PersonalAccessToken::query()->select('id')->where('tokenable_id', $member)
-            ->where('name', '!=', MemberSessionService::TEST_SMS_TOKEN_NAME)
-            ->where(fn (Builder $query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+            ->where('name', '!=', MemberSessionService::TEST_SMS_TOKEN_NAME);
         if (! $sessions->localSmsEnabled()) {
             $tokens->where('name', '!=', MemberSessionService::LOCAL_SMS_TOKEN_NAME);
         }
@@ -69,6 +71,13 @@ final class MemberPushDeviceRepository extends AbstractRepository
         $tokens->where(fn (Builder $query) => $query->where('name', '!=', MemberSessionService::LOCAL_TOKEN_NAME)
             ->orWhereIn('tokenable_id', fn ($user) => $user->select('id')->from('users')->where('email', $localEmail)));
 
-        return $this->query()->where('member_id', $member)->whereIn('token_id', $tokens);
+        $devices = $this->query()->where('member_id', $member);
+        if ($orderUpdate) {
+            $devices->where('updated_at', '>', now()->subDays(self::ORDER_UPDATE_DEVICE_DAYS));
+        } else {
+            $tokens->where(fn (Builder $query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+        }
+
+        return $devices->whereIn('token_id', $tokens);
     }
 }

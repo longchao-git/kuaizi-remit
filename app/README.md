@@ -122,8 +122,8 @@ App 默认接口根地址为 `https://api.kzremit.com/`，例如协议读取为 
 1. 在 DCloud 开发者中心用实际 App ID 开通 UniPush 2.0，绑定与 HBuilderX 一致的 uniCloud 服务空间。本仓库提供阿里云服务空间目录的转发函数；项目使用其他服务商时将函数放入对应空间的 cloudfunctions 目录。
 2. Android 只勾选 Google FCM 离线 SDK。准备实际 Android 包名、签名 SHA-1、匹配该包名的 google-services.json 和 Firebase Cloud Messaging HTTP v1 服务账号配置。iOS 使用 Apple APNs，准备 Bundle ID、Push Notifications 能力、推送密钥或证书，以及同一 Bundle ID 的打包签名和描述文件。
 3. 关联服务空间后，由运维上传 remit-member-push 云函数、启用 HTTPS URL 访问，并在云函数环境变量设置 REMIT_PUSH_APP_ID 和 REMIT_PUSH_BRIDGE_SECRET。服务空间按 DCloud 文档准备 opendb-tempdata、opendb-device、uni-id-device。服务端和云函数使用相同的随机转发密钥，密钥仅放在各自的服务端环境。
-4. Laravel 设置 REMIT_PUSH_ENABLED=true、REMIT_PUSH_BRIDGE_URL 和 REMIT_PUSH_BRIDGE_SECRET。执行数据库迁移，使用现有异步队列连接运行 php artisan queue:work --queue=member-push --timeout=15。App 设置 VITE_REMIT_PUSH_ENABLED=true，在 HBuilderX 为实际 App ID 勾选 UniPush 2.0 离线推送并构建自定义调试基座。当前源码的 App ID 尚未填入，推送默认关闭。
-5. 使用支持 Google 移动服务的 Android 和已允许系统通知的 iPhone，分别验证前台、后台、关闭后通知、点开对应站内消息、换号及退出后的隔离。测试包需能访问测试 Laravel HTTPS API。当前联调令牌有效期为两小时，退出和过期会停止发送给该会话。
+4. Laravel 设置 REMIT_PUSH_ENABLED=true、REMIT_PUSH_BRIDGE_URL 和 REMIT_PUSH_BRIDGE_SECRET。执行数据库迁移，使用现有异步队列连接运行 php artisan queue:work --queue=member-push --timeout=15。App 设置 VITE_REMIT_PUSH_ENABLED=true，在 HBuilderX 为 manifest.json 中的 App ID 勾选 UniPush 2.0 离线推送并构建自定义调试基座。推送默认关闭。
+5. 使用支持 Google 移动服务的 Android 和已允许系统通知的 iPhone，分别验证前台、后台、关闭 App 隔夜后收到汇款通知、登录后查看消息、换号和退出隔离。测试包需能访问测试 Laravel HTTPS API。登录令牌有效期为两小时，系统汇款进度提醒可发往最近 14 天内绑定的设备。退出或注销账号后相应设备绑定随令牌撤销删除。
 
 参考 [UniPush 2.0 开通](https://uniapp.dcloud.net.cn/uni-push/open.html)、[FCM 配置](https://uniapp.dcloud.net.cn/unipush_vendor_config.html#fcm) 和 [APNs 配置](https://docs.getui.com/getui/mobile/ios/apns/)。
 

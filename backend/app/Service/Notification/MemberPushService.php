@@ -56,7 +56,7 @@ final class MemberPushService
         $send = $this->reminderSends->forNotice($notice->id);
         try {
             $enabled = $this->enabled();
-            $devices = $enabled ? $this->devices->recipients($notice->member_id) : [];
+            $devices = $enabled ? $this->devices->recipients($notice->member_id, $this->isOrderUpdate($notice)) : [];
             foreach ($devices as $device) {
                 $delivery = $send === null ? null : $this->reminderDeliveries->prepare($send->id, $device['id'], $device['token_id']);
                 try {
@@ -91,9 +91,15 @@ final class MemberPushService
 
             return;
         }
-        $target = $this->devices->recipient($member, $device, $token);
         $message = $this->notices->findOwned($member, $notice);
-        if ($target === null || $message === null || $message->read_at !== null || $message->created_at->lt(now()->subHour())) {
+        if ($message === null || $message->read_at !== null || $message->created_at->lt(now()->subHour())) {
+            $this->finishReminder($delivery, 'skipped');
+
+            return;
+        }
+
+        $target = $this->devices->recipient($member, $device, $token, $this->isOrderUpdate($message));
+        if ($target === null) {
             $this->finishReminder($delivery, 'skipped');
 
             return;
@@ -114,6 +120,12 @@ final class MemberPushService
             throw new RuntimeException('UniPush 转发服务未接受通知。');
         }
         $this->finishReminder($delivery, 'accepted');
+    }
+
+    /** 只有系统产生且关联本人订单的消息可在登录过期后发送。 */
+    private function isOrderUpdate(MemberNotification $notice): bool
+    {
+        return $notice->sender_id === null && $notice->order_reference !== null;
     }
 
     public function finishReminder(?int $delivery, string $status): void

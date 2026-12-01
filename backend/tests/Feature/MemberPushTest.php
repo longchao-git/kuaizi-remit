@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\SendMemberPush;
+use App\Model\Remittance\RemittanceOrder;
 use App\Model\System\User;
 use App\Service\Notification\MemberNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -123,6 +124,80 @@ final class MemberPushTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_new_order_update_reaches_the_push_bridge_after_an_overnight_session_expiry(): void
+    {
+        $member = User::factory()->create();
+        $this->login($member, now()->addHours(2));
+        $this->putJson(self::PATH, ['client_id' => 'overnight-device'])->assertOk();
+        $this->travel(12)->hours();
+
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/app/auth/current')->assertUnauthorized();
+        $this->sendNotice($member);
+        Queue::assertNothingPushed();
+
+        $notice = $this->sendOrderUpdate($member);
+        Queue::assertPushed(SendMemberPush::class, 1);
+        $job = Queue::pushed(SendMemberPush::class)->sole();
+        app()->call([$job, 'handle']);
+        Http::assertSent(fn (Request $request) => $request['cid'] === 'overnight-device'
+            && $request['notice_id'] === $notice['reference']
+            && array_keys($request->data()) === ['cid', 'notice_id', 'request_id']);
+
+        $path = '/api/app/notifications/'.$notice['reference'];
+        $this->getJson($path)->assertUnauthorized();
+        $this->login($member);
+        $this->getJson($path)->assertJsonPath('data.title', '汇款已下发');
+    }
+
+    public function test_order_push_stops_fourteen_days_after_device_registration_and_resumes_after_rebinding(): void
+    {
+        $this->freezeSecond();
+        $member = User::factory()->create();
+        $this->login($member, now()->addHours(2));
+        $this->putJson(self::PATH, ['client_id' => 'aged-device'])->assertOk();
+        $this->travel(14)->days();
+
+        $this->sendOrderUpdate($member);
+        Queue::assertNothingPushed();
+
+        $this->login($member, now()->addHours(2));
+        $this->putJson(self::PATH, ['client_id' => 'aged-device'])->assertOk();
+        $this->travel(12)->hours();
+        $this->sendOrderUpdate($member);
+        Queue::assertPushed(SendMemberPush::class, 1);
+    }
+
+    public function test_queued_order_push_rechecks_device_age_on_delivery(): void
+    {
+        $this->freezeSecond();
+        $member = User::factory()->create();
+        $this->login($member, now()->addHours(2));
+        $this->putJson(self::PATH, ['client_id' => 'aged-queued-device'])->assertOk();
+        $this->travelTo(now()->addDays(14)->subMinute());
+
+        $this->sendOrderUpdate($member);
+        $job = Queue::pushed(SendMemberPush::class)->sole();
+        $this->travel(1)->minutes();
+        app()->call([$job, 'handle']);
+        Http::assertNothingSent();
+    }
+
+    public function test_queued_overnight_order_push_is_skipped_when_the_device_is_reassigned(): void
+    {
+        $former = User::factory()->create();
+        $this->login($former, now()->addHours(2));
+        $this->putJson(self::PATH, ['client_id' => 'shared-device'])->assertOk();
+        $this->travel(12)->hours();
+        $this->sendOrderUpdate($former);
+        $job = Queue::pushed(SendMemberPush::class)->sole();
+
+        $this->login(User::factory()->create());
+        $this->putJson(self::PATH, ['client_id' => 'shared-device'])->assertOk();
+        app()->call([$job, 'handle']);
+        Http::assertNothingSent();
+    }
+
     private function login(User $member, ?\DateTimeInterface $expires = null): void
     {
         $this->app['auth']->forgetGuards();
@@ -134,5 +209,25 @@ final class MemberPushTest extends TestCase
         app(MemberNotificationService::class)->send($member->id, null, [
             'request_id' => (string) Str::uuid(), 'title' => '新消息', 'body' => '站内消息',
         ], broadcast: false);
+    }
+
+    private function sendOrderUpdate(User $member): array
+    {
+        $order = RemittanceOrder::query()->create([
+            'reference' => (string) Str::uuid(),
+            'member_id' => $member->id,
+            'white_label' => true,
+            'principal_minor' => 10000,
+            'income_code' => '00',
+            'outgoing_code' => '05',
+            'refund_code' => '00',
+        ]);
+
+        return app(MemberNotificationService::class)->send($member->id, null, [
+            'request_id' => (string) Str::uuid(),
+            'title' => '汇款已下发',
+            'body' => '请在汇款订单查看详情。',
+            'order_reference' => $order->reference,
+        ], broadcast: false)->getData();
     }
 }
