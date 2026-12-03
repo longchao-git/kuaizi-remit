@@ -23,5 +23,23 @@ return [
         'code_ttl' => (int) env('REMIT_SMS_CODE_TTL', 300),
         'max_attempts' => (int) env('REMIT_SMS_MAX_ATTEMPTS', 5),
         'test_autofill' => env('REMIT_SMS_TEST_AUTOFILL', false),
+        // channel=twilio 时生效；From 与 MessagingServiceSid 至少配置一个。
+        'twilio' => [
+            'account_sid' => env('TWILIO_ACCOUNT_SID'),
+            // 推荐使用 API Key 鉴权（Basic Auth: API Key SID + Secret）。
+            'api_key_sid' => env('TWILIO_API_KEY_SID'),
+            'api_key_secret' => env('TWILIO_API_KEY_SECRET'),
+            // 兼容旧配置：未配置 API Key 时回退到 Account SID + Auth Token。
+            'auth_token' => env('TWILIO_AUTH_TOKEN'),
+            'from' => env('TWILIO_FROM'),
+            'messaging_service_sid' => env('TWILIO_MESSAGING_SERVICE_SID'),
+            'base_url' => env('TWILIO_BASE_URL', 'https://api.twilio.com'),
+            'connect_timeout' => (int) env('TWILIO_CONNECT_TIMEOUT', 5),
+            'timeout' => (int) env('TWILIO_TIMEOUT', 10),
+            // 按场景配置短信正文，可用 {code}、{minutes}、{scene} 占位符；留空使用内置模板。
+            'templates' => [
+                'login' => env('TWILIO_SMS_TEMPLATE_LOGIN'),
+            ],
+        ],
     ],
 ];

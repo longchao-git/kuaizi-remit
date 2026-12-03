@@ -22,6 +22,8 @@
              server 段落同时覆盖 $_SERVER，Laravel 的 env() 优先读取它。 -->
         <env name="APP_ENV" value="testing" force="true"/>
         <env name="REMIT_PHONE_LOOKUP_KEY" value="dGVzdC1vbmx5LXBvcnRhYmxlLWxvb2t1cC1rZXktMSE=" force="true"/>
+        <!-- 测试禁止读取 .env 里的真实短信渠道，避免用生产凭据实际发送。 -->
+        <env name="REMIT_SMS_CHANNEL" value="log" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file" force="true"/>
         <env name="BCRYPT_ROUNDS" value="4" force="true"/>
         <env name="BROADCAST_CONNECTION" value="reverb" force="true"/>

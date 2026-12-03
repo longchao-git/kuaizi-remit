@@ -11,6 +11,7 @@ use App\Service\Remittance\Yaband\YabandRemitHmacSigner;
 use App\Service\Sms\LogSmsChannel;
 use App\Service\Sms\NullSmsChannel;
 use App\Service\Sms\SmsChannel;
+use App\Service\Sms\TwilioSmsChannel;
 use App\Service\System\MemberSessionService;
 use App\Service\System\TestSmsLogin;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -46,6 +47,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SmsChannel::class, static function (): SmsChannel {
             return match ((string) config('remit.sms.channel')) {
                 'log' => new LogSmsChannel,
+                'twilio' => new TwilioSmsChannel,
                 default => new NullSmsChannel,
             };
         });

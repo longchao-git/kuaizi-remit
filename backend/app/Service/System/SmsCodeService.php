@@ -67,7 +67,7 @@ final class SmsCodeService
                 return false;
             }
 
-            $maxAttempts = (int) config('remit.sms.max_attempts', 5);
+            $maxAttempts = (int) config('remit.sms.max_attempts', 10);
             if ($record->attempts >= $maxAttempts) {
                 $this->codes->forget($mobile, self::SCENE_LOGIN);
 
