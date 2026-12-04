@@ -2,6 +2,9 @@
   "name": "remit-member-push",
   "version": "1.0.0",
   "main": "index.js",
+  "cloudfunction-config": {
+    "path": "/remit-member-push"
+  },
   "extensions": {
     "uni-cloud-push": {}
   }
