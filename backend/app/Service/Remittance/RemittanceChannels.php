@@ -40,6 +40,15 @@ final class RemittanceChannels
         return in_array($scope, [self::LOCAL, self::TEST_SMS], true);
     }
 
+    public function usesInteractiveSimulation(?string $scope): bool
+    {
+        return match ($scope) {
+            self::LOCAL => $this->testLogin->fullLocalSimulationEnabled(),
+            self::TEST_SMS => $this->testLogin->simulationEnabled(),
+            default => false,
+        };
+    }
+
     /** 读取普通会话使用的渠道，本地渠道限定为隔离 SQLite 库。 */
     public function activeScope(): string
     {
@@ -79,7 +88,7 @@ final class RemittanceChannels
         if ($scope === self::LOCAL) {
             $this->localScope();
 
-            return app(LocalRemittanceChannel::class);
+            return app()->makeWith(LocalRemittanceChannel::class, ['step' => $step]);
         }
         if ($scope === self::TEST_SMS) {
             if (! $this->testLogin->simulationEnabled()) {

@@ -6,6 +6,7 @@ use App\Common\Result;
 use App\Constants\Common\ErrorCode;
 use App\Model\System\User;
 use App\Repository\System\UserRepository;
+use App\Service\Remittance\RemittanceCouponService;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Support\Facades\Hash;
@@ -28,6 +29,7 @@ final class MemberSessionService
         private DatabaseManager $database,
         private SmsCodeService $codes,
         private TestSmsLogin $testLogin,
+        private RemittanceCouponService $coupons,
     ) {}
 
     /** 只有本地环境且明确设置账号邮箱，才允许使用联调登录。 */
@@ -126,6 +128,7 @@ final class MemberSessionService
             if ($devicePublicKey !== null) {
                 $token->accessToken->forceFill(['signing_public_key' => $devicePublicKey])->saveOrFail();
             }
+            $this->coupons->prepareLocalWelcomeOffer((int) $current->getKey());
 
             return Result::success(['token' => $token->plainTextToken, 'member' => $this->profile($current)]);
         });
@@ -134,9 +137,13 @@ final class MemberSessionService
     /** 返回会员标识、显示名和脱敏手机号。 */
     public function profile(User $member): array
     {
+        $simulation = $this->testLogin->isDedicatedMember($member)
+            ? $this->testLogin->simulationEnabled() && $this->testLogin->allowsMember($member)
+            : $this->testLogin->fullLocalSimulationEnabled();
+
         return [
             'memberId' => (string) $member->getKey(), 'userName' => $member->name, 'masked_phone' => $member->maskedPhone(),
-            ...($this->testLogin->simulationEnabled() && $this->testLogin->allowsMember($member) ? ['simulation_mode' => true] : []),
+            ...($simulation ? ['simulation_mode' => true] : []),
         ];
     }
 }

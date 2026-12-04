@@ -154,9 +154,10 @@ final class RemittanceRuleService
         int $discountBps = 0,
         bool $testSimulation = false,
         bool $includePaymentOptions = false,
+        bool $allowSimulationFallback = false,
     ): Result {
         $rule = $testSimulation ? null : $this->rules->findByKey('quote');
-        if (! $testSimulation && $rule === null) {
+        if (! $testSimulation && ! $allowSimulationFallback && $rule === null) {
             return Result::fail('请先配置汇款规则', 409);
         }
 

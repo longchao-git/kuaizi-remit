@@ -83,9 +83,22 @@ final class TestSmsLogin
             && config('yaband_remit.environment') === 'sandbox' && $this->enabled());
     }
 
-    /** 模拟流程只接受专用会员的固定码会话。 */
+    /** 普通测试会员只在显式开启的本地 SQLite 模拟环境中自助测试。 */
+    public function fullLocalSimulationEnabled(): bool
+    {
+        return app()->isLocal()
+            && config('database.default') === 'sqlite'
+            && config('remit.channel') === 'local'
+            && config('remit.local_full_app_testing') === true;
+    }
+
+    /** 专用会员沿用原会话校验，普通会员仅在完整本地测试环境中操作。 */
     public function allowsSimulation(User $member): bool
     {
+        if (! $this->isDedicatedMember($member)) {
+            return ! $member->is_platform_staff && $this->fullLocalSimulationEnabled();
+        }
+
         return $member->currentAccessToken()?->name === MemberSessionService::TEST_SMS_TOKEN_NAME
             && $this->simulationEnabled() && $this->allowsMember($member);
     }

@@ -123,6 +123,8 @@ App 默认接口根地址为 `https://api.kzremit.com/`，例如协议读取为 
 
 Laravel 独立测试进程使用 `APP_ENV=local`、独立 SQLite、`REMIT_CHANNEL=local`、`REMIT_SMS_CHANNEL=twilio`、`REMIT_REAL_SMS_LOGIN_ENABLED=true`、`REMIT_SMS_TEST_AUTOFILL=true`，在私有环境中设置 `REMIT_APK_SMS_AUTOFILL_MOBILE` 为唯一的已授权 `+86` 测试号码。该号码进入专用模拟会话。其他号码使用 Twilio 真正收码。离线推送送达仍使用符合现有设备绑定规则的会话验证。
 
+需要让普通新测试账号也能自行选择订单状态时，在该独立进程设置 `REMIT_LOCAL_FULL_APP_TESTING=true` 并配置 `REMIT_LOCAL_RATE_TEN_THOUSANDTHS`。账号登录后可完成模拟认证、收款账户选择、报价、下单、补件、退款和模拟注销。测试券可在首页领取，也可用 `TESTREMITWELCOME2026` 兑换另一张券。报价优先使用该测试库保存的规则，库内没有规则时使用模拟费率和预计到账时间。订单详情中的「选择模拟状态」只操作当前会员自己的模拟订单。
+
 ## 系统推送（Google FCM 与 Apple APNs）
 
 1. 在 DCloud 开发者中心用实际 App ID 开通 UniPush 2.0，绑定与 HBuilderX 一致的 uniCloud 服务空间。本仓库提供阿里云服务空间目录的转发函数；项目使用其他服务商时将函数放入对应空间的 cloudfunctions 目录。

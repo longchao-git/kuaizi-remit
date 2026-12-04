@@ -133,7 +133,10 @@ final readonly class LocalRemittanceChannel implements RemittanceChannel, Remitt
         if ($order?->channel_scope !== $this->scope || $order->provider_trade_id !== $tradeId) {
             throw new YabandException('找不到模拟订单。');
         }
-        $scenario = $this->scope === RemittanceChannels::TEST_SMS ? $this->step : config('remit.local_scenario');
+        $scenario = $this->step;
+        if ($this->scope === RemittanceChannels::LOCAL && config('remit.local_full_app_testing') !== true) {
+            $scenario = config('remit.local_scenario');
+        }
         [$income, $outgoing, $refund] = match ($scenario) {
             null => [$order->income_code, $order->outgoing_code, $order->refund_code],
             'pending' => ['03', '01', '00'],

@@ -9,20 +9,25 @@ use App\Model\Remittance\RemittanceCouponTemplate;
 use App\Repository\Remittance\RemittanceCouponRepository;
 use App\Repository\Remittance\RemittanceCouponTemplateRepository;
 use App\Repository\System\UserRepository;
+use App\Service\System\TestSmsLogin;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Support\Facades\Broadcast;
+use Ramsey\Uuid\Uuid;
 
 /** 管理一次性优惠码和会员优惠券。 */
 #[Singleton]
 final class RemittanceCouponService
 {
+    private const LOCAL_TEST_CODE = 'TESTREMITWELCOME2026';
+
     /** 复用会员仓储校验发放对象。 */
     public function __construct(
         private RemittanceCouponRepository $coupons,
         private UserRepository $users,
         private RemittanceCouponTemplateRepository $templates,
         private DatabaseManager $database,
+        private TestSmsLogin $testLogin,
     ) {}
 
     /** 读取员工券台账或当前会员的优惠券。 */
@@ -132,7 +137,13 @@ final class RemittanceCouponService
     /** 兑换成功即绑定当前账号，同一账号重试返回原券。 */
     public function claim(string $code, int $member): Result
     {
-        $coupon = $this->coupons->claim(strtoupper($code), $member);
+        $code = strtoupper($code);
+        if ($code === self::LOCAL_TEST_CODE && $this->testLogin->fullLocalSimulationEnabled()) {
+            $testCoupon = $this->localTestCoupon($member, homeOffer: false);
+            $coupon = $this->coupons->ownedActive($testCoupon->id, $member);
+        } else {
+            $coupon = $this->coupons->claim($code, $member);
+        }
 
         return $coupon === null
             ? Result::fail('优惠码不可用', 409)
@@ -145,6 +156,30 @@ final class RemittanceCouponService
         $coupon = $this->coupons->homeOffer($member);
 
         return Result::success(['offer' => $coupon === null ? null : $this->format($coupon, false)]);
+    }
+
+    /** 本地测试登录时准备可领取的新人券。 */
+    public function prepareLocalWelcomeOffer(int $member): void
+    {
+        if ($this->testLogin->fullLocalSimulationEnabled()) {
+            $this->localTestCoupon($member, homeOffer: true);
+        }
+    }
+
+    /** 每个测试账号各有一张首页券和一张兑换券，重试复用同一张券。 */
+    private function localTestCoupon(int $member, bool $homeOffer): RemittanceCoupon
+    {
+        $source = $homeOffer ? 'home' : 'code';
+        $key = 'kuaizi-remit:local-coupon:'.$member.':'.$source;
+
+        return $this->coupons->issue((string) Uuid::uuid5(Uuid::NAMESPACE_URL, $key), [
+            'issue_fingerprint' => hash('sha256', $key),
+            'member_id' => $member,
+            'home_popup' => $homeOffer,
+            'title' => $homeOffer ? '模拟新人优惠券' : '模拟兑换优惠券',
+            'discount_bps' => 2000,
+            'expires_at' => now()->addDays(30),
+        ]);
     }
 
     public function claimHomeOffer(int $id, int $member): Result

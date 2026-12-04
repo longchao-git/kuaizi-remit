@@ -76,12 +76,15 @@ final class MemberQuoteService
             return Result::fail('当前无法获取汇率，请稍后再试。', ErrorCode::QUOTE_UNAVAILABLE);
         }
 
+        $simulated = RemittanceChannels::isSimulated($scope);
+        $fullLocalTesting = $simulated && $this->channels->usesInteractiveSimulation(RemittanceChannels::LOCAL);
         $quote = $this->rules->calculate(
             $input,
             $rate,
             discountBps: $coupon?->discount_bps ?? 0,
-            testSimulation: $scope === RemittanceChannels::TEST_SMS,
+            testSimulation: $scope === RemittanceChannels::TEST_SMS && ! $fullLocalTesting,
             includePaymentOptions: true,
+            allowSimulationFallback: $fullLocalTesting,
         );
         if ($quote->isFail()) {
             $message = $quote->getMsg() === '请先配置汇款规则' ? '汇款规则尚未配置。' : '当前无法获取有效汇率，请稍后再试。';
@@ -108,7 +111,7 @@ final class MemberQuoteService
         return Result::success([
             ...$clientQuote,
             'payment_options' => (object) $paymentOptions,
-            ...(RemittanceChannels::isSimulated($scope) ? ['simulated' => true] : []),
+            ...($simulated ? ['simulated' => true] : []),
             'record_no' => $record->reference,
         ]);
     }

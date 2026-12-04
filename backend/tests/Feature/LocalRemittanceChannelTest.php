@@ -18,6 +18,68 @@ final class LocalRemittanceChannelTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_new_member_can_use_full_local_app_testing_without_staff_or_external_apis(): void
+    {
+        $this->app->instance('env', 'local');
+        config(['remit.channel' => 'local', 'remit.local_full_app_testing' => true,
+            'remit.local_rate_ten_thousandths' => 80540, 'remit.local_sms_login' => true,
+            'remit.sms.test_autofill' => true, 'broadcasting.default' => 'log']);
+        Http::fake();
+        $phone = '+34600000031';
+        $code = $this->postJson('/app/auth/sms-code', ['mobile' => $phone])->assertOk()->json('data.test_code');
+        $login = $this->postJson('/app/auth/sms-login', ['mobile' => $phone, 'code' => $code])
+            ->assertOk()->assertJsonPath('data.member.simulation_mode', true);
+        $token = $login->json('data.token');
+        $this->withToken($token);
+
+        $offer = $this->getJson('/app/coupons/home-offer')->assertOk()->json('data.offer.id');
+        $this->postJson('/app/coupons/'.$offer.'/claim')->assertOk()->assertJsonPath('data.status', 'available');
+        $coupon = $this->postJson('/app/coupons/claim', ['code' => 'TESTREMITWELCOME2026'])->assertOk()->json('data.id');
+        $this->postJson('/app/coupons/claim', ['code' => 'TESTREMITWELCOME2026'])->assertJsonPath('data.id', $coupon);
+        $this->assertDatabaseCount('remittance_coupons', 2);
+
+        $this->postJson('/app/kyc/idv')->assertOk()->assertJsonPath('data.simulated', true)->assertJsonMissingPath('data.url');
+        $this->postJson('/app/kyc/profile', [
+            'first_name' => 'Fixture', 'last_name' => 'Test', 'nationality' => 'ES', 'id_type' => 'passport', 'id_number' => 'SYNTHETIC',
+            'expiry_date' => now()->addYear()->toDateString(), 'birthday' => '1990-01-01', 'gender' => 'F',
+            'address' => ['country' => 'ES', 'address_line1' => 'Fixture Street', 'city' => 'Test', 'post_code' => '00000'],
+        ])->assertOk()->assertJsonPath('data.kyc_passed', true);
+        $account = $this->getJson('/app/remittance/payout-accounts?payout_method=wechat')->assertOk()->json('data.0.reference');
+        $quote = $this->postJson('/app/remittance/quotes', [
+            'principal_minor' => 10000, 'payment_method' => 'applePay', 'payout_method' => 'wechat', 'coupon_id' => (int) $coupon,
+        ])->assertOk()->assertJsonPath('data.can_submit', true)->assertJsonPath('data.discount_minor', 60)->json('data.record_no');
+        $reference = $this->postJson('/app/remittance/orders', [
+            'quote_reference' => $quote, 'payout_account' => $account, 'declaration' => ['source_of_funds' => '01', 'purpose' => '01'],
+        ])->assertOk()->assertJsonPath('data.payment_url', null)->json('data.reference');
+        $url = '/app/remittance/orders/'.$reference;
+        $this->getJson($url)->assertOk()->assertJsonPath('data.can_simulate', true);
+        $task = $this->postJson($url.'/refresh', ['simulation_step' => 'materials'])
+            ->assertOk()->assertJsonPath('data.outgoing_code', '06')->json('data.material_reference');
+        $this->getJson('/app/notifications')->assertOk()->assertJsonFragment(['material_reference' => $task]);
+        $this->postJson('/app/remittance/materials/'.$task, ['reply' => '模拟补件说明'])->assertOk();
+        $this->postJson($url.'/refresh', ['simulation_step' => 'delivered'])->assertOk()->assertJsonPath('data.outgoing_code', '05');
+        $this->postJson($url.'/refresh')->assertOk()->assertJsonPath('data.outgoing_code', '05');
+        $this->getJson('/app/remittance/orders/summary')->assertOk()->assertJsonPath('data.remaining_limit_minor', 490000);
+        $this->postJson($url.'/refresh', ['simulation_step' => 'refunding'])->assertOk()->assertJsonPath('data.refund_code', '02');
+        $this->postJson($url.'/refresh', ['simulation_step' => 'refunded'])->assertOk()->assertJsonPath('data.refund_code', '04');
+
+        $other = User::factory()->create();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($other->createToken('member')->plainTextToken)
+            ->postJson($url.'/refresh', ['simulation_step' => 'refunded'])->assertNotFound();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token);
+        config(['remit.local_full_app_testing' => false]);
+        $this->postJson($url.'/refresh', ['simulation_step' => 'refunded'])->assertForbidden();
+        $this->postJson('/app/coupons/claim', ['code' => 'TESTREMITWELCOME2026'])->assertConflict();
+        config(['remit.local_full_app_testing' => true]);
+        $this->postJson('/app/account/closure', ['confirm' => true])->assertOk()->assertJsonPath('data.simulated', true);
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/app/auth/current')->assertUnauthorized();
+        $this->assertDatabaseHas('users', ['id' => (int) $login->json('data.member.memberId'), 'member_closed_at' => null]);
+        Http::assertNothingSent();
+    }
+
     public function test_member_can_complete_simulated_kyc_checkout_and_refund_without_any_external_request(): void
     {
         config(['remit.channel' => 'local', 'remit.local_rate_ten_thousandths' => 80540,

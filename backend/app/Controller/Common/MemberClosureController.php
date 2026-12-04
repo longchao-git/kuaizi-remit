@@ -22,7 +22,7 @@ final class MemberClosureController extends AbstractController
             'confirm.accepted' => '请先确认账号注销',
         ]);
         $member = $request->user();
-        if ($testLogin->isDedicatedMember($member)) {
+        if ($testLogin->isDedicatedMember($member) || $testLogin->fullLocalSimulationEnabled()) {
             if (! $testLogin->allowsSimulation($member)) {
                 return ResponseResult::json(Result::fail('测试账号暂不支持注销', 403), 403);
             }

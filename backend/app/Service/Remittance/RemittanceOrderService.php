@@ -13,7 +13,6 @@ use App\Service\Notification\MemberNotificationService;
 use App\Service\Remittance\Yaband\MemberMaterialReminder;
 use App\Service\Remittance\Yaband\YabandException;
 use App\Service\Remittance\Yaband\YabandFailureMessage;
-use App\Service\System\TestSmsLogin;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Container\Attributes\Singleton;
@@ -35,7 +34,6 @@ final class RemittanceOrderService
         private YabandRemitMemberRepository $members,
         private YabandMaterialRequestRepository $materials,
         private MemberMaterialReminder $materialReminder,
-        private TestSmsLogin $testLogin,
     ) {}
 
     /** 返回保存的订单。App 始终带当前会员编号作为归属条件。 */
@@ -54,9 +52,12 @@ final class RemittanceOrderService
     /** 按西班牙本地自然月统计本人下单后已下发的本金，渠道额度尚无可展示数据。 */
     public function memberSummary(int $member, ?string $simulationScope = null): array
     {
+        if ($simulationScope === null && $this->channels->usesInteractiveSimulation(RemittanceChannels::LOCAL)) {
+            $simulationScope = RemittanceChannels::LOCAL;
+        }
         $month = CarbonImmutable::now('Europe/Madrid')->startOfMonth();
         $sent = $this->orders->memberSentPrincipal($member, $month->utc(), $month->addMonth()->utc(), $simulationScope);
-        if ($simulationScope === RemittanceChannels::TEST_SMS) {
+        if ($simulationScope !== null && RemittanceChannels::isSimulated($simulationScope)) {
             return ['monthly_sent_principal_minor' => $sent, 'remaining_limit_minor' => max(0, 500_000 - $sent), 'simulated' => true];
         }
 
@@ -84,12 +85,15 @@ final class RemittanceOrderService
     public function refreshForMember(string $reference, int $member, ?string $simulationScope = null, ?string $step = null): Result
     {
         $reference = strtolower($reference);
-        if ($this->memberOrder($reference, $member, $simulationScope) === null) {
+        $order = $this->memberOrder($reference, $member, $simulationScope);
+        if ($order === null) {
             return Result::fail('订单不存在', 404);
         }
-        if ($simulationScope === RemittanceChannels::TEST_SMS) {
+        if ($simulationScope === RemittanceChannels::TEST_SMS || $this->channels->usesInteractiveSimulation($order->channel_scope)) {
             // 自动查询和下拉只读状态，模拟资金进度由测试用户主动选择。
             $result = $step === null ? Result::success() : $this->refreshOrder($reference, simulationMember: $member, step: $step);
+        } elseif ($step !== null) {
+            return Result::fail('本订单不支持模拟状态', 403);
         } else {
             $result = $this->refresh($reference);
         }
@@ -156,11 +160,9 @@ final class RemittanceOrderService
             if ($order === null) {
                 return Result::fail('订单不存在', 404);
             }
-            if ($order->channel_scope === RemittanceChannels::TEST_SMS) {
-                if ($step === null || $order->member_id !== $simulationMember) {
-                    return Result::fail('订单不存在', 404);
-                }
-            } elseif ($simulationMember !== null) {
+            if (($order->channel_scope === RemittanceChannels::TEST_SMS || $step !== null)
+                && ($step === null || $order->member_id !== $simulationMember
+                    || ! $this->channels->usesInteractiveSimulation($order->channel_scope))) {
                 return Result::fail('订单不存在', 404);
             }
             if ($before !== null && ! $this->orders->isSyncDue($order, $before)) {
@@ -257,11 +259,11 @@ final class RemittanceOrderService
             if ($simulateMaterials) {
                 $task = $this->materials->register('simulation-'.$order->reference, [
                     'member_id' => (int) $order->member_id, 'order_reference' => $order->reference,
-                    'channel_scope' => RemittanceChannels::TEST_SMS, 'deadline_at' => now()->addDay(),
+                    'channel_scope' => $order->channel_scope, 'deadline_at' => now()->addDay(),
                     'instruction' => '模拟补件。请使用演示说明或测试文件。',
                 ]);
                 if ($task->wasRecentlyCreated) {
-                    $this->materialReminder->send($task, RemittanceChannels::TEST_SMS);
+                    $this->materialReminder->send($task, $order->channel_scope);
                 }
             }
             if ($title !== null) {
@@ -301,8 +303,9 @@ final class RemittanceOrderService
             'payment_method' => $order->quote_snapshot['payment_method'] ?? null,
             'payout_method' => $order->quote_snapshot['payout_method'] ?? null,
         ];
-        if ($paymentDetails && $order->channel_scope === RemittanceChannels::TEST_SMS) {
-            $result['can_simulate'] = $this->testLogin->simulationEnabled();
+        $interactiveSimulation = $this->channels->usesInteractiveSimulation($order->channel_scope);
+        if ($paymentDetails && ($order->channel_scope === RemittanceChannels::TEST_SMS || $interactiveSimulation)) {
+            $result['can_simulate'] = $interactiveSimulation;
         }
         if ($order->quote_snapshot !== null) {
             $result['quote'] = array_intersect_key($order->quote_snapshot, array_flip([
