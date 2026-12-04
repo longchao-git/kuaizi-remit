@@ -399,7 +399,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { AuthRepository } from '@/modules/auth/repository/AuthRepository';
 import type { CurrentUser } from '@/modules/profile/domain/CurrentUser';
 import request, { UnauthorizedError } from '@/request/http';
@@ -1203,16 +1203,34 @@ function submitOrder() {
     if (locked.mode !== 'locked' || !locked.can_submit || !locked.expires_at || locked.expires_at * 1000 <= Date.now()) {
       throw new Error('报价已过期，请返回重新报价');
     }
-    const order = await request.post<{ reference: string }>('app/remittance/orders', {
-      quote_reference: locked.record_no, payout_account: selected.account.reference, declaration: selected.declaration,
-    }, { handleUnauthorized: false });
-    confirmation.value = undefined;
-    returnOrder.value = order.reference;
-    orderDetail.value = true;
-    ordersOpen.value = true;
-    selectedCoupon.value = null;
-    quote.value = undefined;
-    declaration.value = emptyDeclaration();
+    let paymentWindow: Window | null = null;
+    let openedPayment = false;
+    // #ifdef H5
+    if (!locked.simulated) {
+      paymentWindow = window.open('about:blank', '_blank');
+      if (paymentWindow) paymentWindow.opener = null;
+    }
+    // #endif
+    try {
+      const order = await request.post<{ reference: string; payment_url?: string | null }>('app/remittance/orders', {
+        quote_reference: locked.record_no, payout_account: selected.account.reference, declaration: selected.declaration,
+      }, { handleUnauthorized: false });
+      confirmation.value = undefined;
+      returnOrder.value = order.reference;
+      orderDetail.value = true;
+      ordersOpen.value = true;
+      selectedCoupon.value = null;
+      quote.value = undefined;
+      declaration.value = emptyDeclaration();
+      if (!locked.simulated && order.payment_url) {
+        await nextTick();
+        openedPayment = await orderView.value?.openInitialPayment(order.reference, paymentWindow) ?? false;
+      }
+    } finally {
+      // #ifdef H5
+      if (!openedPayment) paymentWindow?.close();
+      // #endif
+    }
   });
 }
 

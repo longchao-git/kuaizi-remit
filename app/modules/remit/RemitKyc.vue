@@ -36,7 +36,6 @@
         <text>{{ tip }}</text>
       </view>
     </view>
-    <button v-if="url" class="inline-action accent" :disabled="busy" @tap="launch">打开雅本验证页</button>
     <button v-if="canEditProfile"
       class="inline-action accent" :disabled="busy" @tap="profileOpen = !profileOpen">
       {{ profileOpen ? '收起身份资料' : '填写身份资料' }}
@@ -86,8 +85,9 @@
       {{ busy ? '处理中…' : '查询认证进度' }}
     </button>
     <view class="kyc-actions" :class="{ 'is-approved': heroTone === 'success' && status?.remittance_enabled }">
-      <button v-if="status && (!status.registered || status.can_start_idv)" class="primary" :disabled="busy" @tap="start">
-        {{ heroTone === 'failure' ? '重新认证' : '开始认证' }}
+      <button v-if="url" class="primary" :disabled="busy" @tap="launch()">打开雅本验证页</button>
+      <button v-else-if="status && (!status.registered || status.can_start_idv)" class="primary" :disabled="busy" @tap="start">
+        {{ busy ? '处理中…' : heroTone === 'failure' ? '重新认证' : '开始认证' }}
       </button>
       <button v-else-if="heroTone === 'success' && status?.remittance_enabled" class="primary" @tap="$emit('home')">继续汇款</button>
       <button v-else-if="heroTone === 'pending'" class="secondary kyc-return" @tap="$emit('home')">返回首页</button>
@@ -254,15 +254,34 @@ async function run(action: () => Promise<void>) {
 
 function start() {
   void run(async () => {
-    const session = await request.post<{ url?: string; simulated?: boolean }>('app/kyc/idv', {}, options);
-    if (!active) return;
-    if (session.simulated) {
-      url.value = '';
-      refreshQueued = true;
-      return;
+    // #ifdef H5
+    // 在用户点击时预开标签页，异步返回后直接导航，避免浏览器拦截弹窗。
+    const verificationWindow = status.value?.simulated ? null : window.open('about:blank', '_blank');
+    if (verificationWindow) verificationWindow.opener = null;
+    let opened = false;
+    try {
+    // #endif
+      const session = await request.post<{ url?: string; simulated?: boolean }>('app/kyc/idv', {}, options);
+      if (!active) return;
+      if (session.simulated) {
+        url.value = '';
+        refreshQueued = true;
+        return;
+      }
+      if (!session.url?.startsWith('https://')) throw new Error('未获取到安全的验证地址');
+      url.value = session.url;
+      // #ifdef APP-PLUS
+      launch();
+      // #endif
+      // #ifdef H5
+      if (verificationWindow && !verificationWindow.closed) {
+        launch(verificationWindow);
+        opened = true;
+      }
+    } finally {
+      if (!opened) verificationWindow?.close();
     }
-    if (!session.url?.startsWith('https://')) throw new Error('未获取到安全的验证地址');
-    url.value = session.url;
+    // #endif
   });
 }
 
@@ -277,12 +296,14 @@ function refresh() {
     const latest = await request.get<KycStatus>('app/kyc/status', {}, options);
     if (!active) return;
     status.value = latest;
-    if (status.value.registered && !status.value.can_start_idv) url.value = '';
+    if (latest.registered && (!latest.can_start_idv || latest.can_submit_profile || latest.kyc_status_code === '5003')) {
+      url.value = '';
+    }
   });
 }
 
-function launch() {
-  if (!url.value || !active || busy.value) return;
+function launch(verificationWindow?: Window) {
+  if (!url.value || !active) return;
   awaitingReturn = true;
   // #ifdef APP-PLUS
   plus.runtime.openURL(url.value, () => {
@@ -291,9 +312,9 @@ function launch() {
   });
   // #endif
   // #ifdef H5
-  const link = document.createElement('a');
+  const link = (verificationWindow?.document ?? document).createElement('a');
   link.href = url.value;
-  link.target = '_blank';
+  link.target = verificationWindow ? '_self' : '_blank';
   link.rel = 'noopener noreferrer';
   link.click();
   // #endif

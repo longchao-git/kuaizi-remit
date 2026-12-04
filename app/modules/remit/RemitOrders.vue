@@ -356,6 +356,7 @@ let awaitingReturn = false;
 let returnQueued = false;
 let poll: ReturnType<typeof setTimeout> | undefined;
 let remainingPolls = 0;
+let initialOrderLoaded: Promise<boolean> | undefined;
 
 async function fetchOrder(reference: string, queryProvider: boolean): Promise<Order> {
   return queryProvider
@@ -391,7 +392,7 @@ function canAutoRefresh(): boolean {
 
 async function refreshDetail(automatic = false, showLoading = !automatic) {
   const reference = detail.value?.reference;
-  if (!reference) return;
+  if (!reference) return false;
   clearTimeout(poll);
   let succeeded = false;
   await run(async () => {
@@ -404,6 +405,7 @@ async function refreshDetail(automatic = false, showLoading = !automatic) {
     remainingPolls -= 1;
     poll = setTimeout(() => { void refreshDetail(true); }, 12000);
   }
+  return succeeded;
 }
 
 function statusTone(order: Order) {
@@ -467,12 +469,44 @@ function open(reference: string, showLoading = true) {
   }, showLoading);
 }
 
+async function loadInitialOrder(reference: string) {
+  await open(reference);
+  if (!active || detail.value?.reference !== reference) return false;
+  // H5 预开的付款标签页可能已取得焦点，仍需先核对本笔订单。
+  if (!props.readOnly && props.pageVisible && detail.value.can_refresh) return refreshDetail();
+  return true;
+}
+
+function openPaymentPage(order: Order, paymentWindow: Window | null): boolean {
+  const url = order.payment_url;
+  if (order.simulated || !url || !/^https:\/\//.test(url)) return false;
+  // #ifdef H5
+  if (!paymentWindow || paymentWindow.closed) return false;
+  paymentWindow.location.replace(url);
+  // #endif
+  awaitingReturn = true;
+  // #ifdef APP-PLUS
+  plus.runtime.openURL(url, () => {
+    awaitingReturn = false;
+    error.value = '无法打开付款页面';
+  });
+  // #endif
+  return true;
+}
+
+async function openInitialPayment(reference: string, paymentWindow: Window | null) {
+  if (!await initialOrderLoaded || !active || props.readOnly || !props.pageVisible) return false;
+  const order = detail.value;
+  return order?.reference === reference && openPaymentPage(order, paymentWindow);
+}
+
 function continuePayment() {
   const order = detail.value;
   if (!order || order.simulated || busy.value) return;
+  let paymentWindow: Window | null = null;
   // H5 需要在点击时打开窗口，避免异步查询结束后被浏览器拦截。
   // #ifdef H5
-  const paymentWindow = window.open('about:blank', '_blank');
+  paymentWindow = window.open('about:blank', '_blank');
   if (!paymentWindow) {
     error.value = '请允许浏览器打开付款页面';
     return;
@@ -480,27 +514,20 @@ function continuePayment() {
   paymentWindow.opener = null;
   // #endif
   void run(async () => {
-    // #ifdef H5
     let opened = false;
     try {
-    // #endif
       const fresh = await fetchOrder(order.reference, order.can_refresh === true);
-      if (!active) return;
+      if (!active || detail.value?.reference !== order.reference) return;
       detail.value = fresh;
-      if (fresh.simulated || !fresh.payment_url || !/^https:\/\//.test(fresh.payment_url)) {
+      opened = openPaymentPage(fresh, paymentWindow);
+      if (!opened) {
         throw new Error('付款链接已不可用，请查看最新订单状态');
       }
-      awaitingReturn = true;
-      // #ifdef APP-PLUS
-      plus.runtime.openURL(fresh.payment_url, () => { awaitingReturn = false; error.value = '无法打开付款页面'; });
-      // #endif
-      // #ifdef H5
-      paymentWindow.location.replace(fresh.payment_url);
-      opened = true;
     } finally {
-      if (!opened) paymentWindow.close();
+      // #ifdef H5
+      if (!opened) paymentWindow?.close();
+      // #endif
     }
-    // #endif
   });
 }
 
@@ -545,9 +572,12 @@ function back(): boolean {
   return true;
 }
 
-function reload() {
+async function reload() {
   const reference = detail.value?.reference ?? (props.detailOnly ? props.initialOrder : undefined);
-  if (detail.value && !props.readOnly) return refreshDetail(false, false);
+  if (detail.value && !props.readOnly) {
+    await refreshDetail(false, false);
+    return;
+  }
   return reference ? open(reference, false) : load(page.value, false);
 }
 
@@ -571,8 +601,8 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', visibilityChanged);
   // #endif
   if (props.initialOrder) {
-    await open(props.initialOrder);
-    if (canAutoRefresh() && detail.value?.can_refresh) await refreshDetail();
+    initialOrderLoaded = loadInitialOrder(props.initialOrder);
+    await initialOrderLoaded;
   } else {
     await load(1);
   }
@@ -586,7 +616,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', visibilityChanged);
   // #endif
 });
-defineExpose({ back, closeSimulationChoice, detailOpen, detailTitle, usesFigmaSurface, hasWhiteHeader, showingSentResult, refreshStoredDetail });
+defineExpose({ back, closeSimulationChoice, detailOpen, detailTitle, usesFigmaSurface, hasWhiteHeader, showingSentResult, refreshStoredDetail, openInitialPayment });
 </script>
 
 <style scoped>
