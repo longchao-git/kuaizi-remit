@@ -94,19 +94,19 @@ final class MemberSessionService
         }
 
         return $this->database->transaction(function () use ($mobile, $devicePublicKey): Result {
-            $test = $this->testLogin->allows($mobile);
+            $test = $this->testLogin->usesDedicatedMember($mobile);
             $real = $this->realSmsEnabled();
             $member = $test
                 ? $this->users->findOrRegisterTestMobile($mobile, $this->testLogin->memberEmail($mobile))
                 : $this->users->findOrRegisterMobile($mobile);
             if ($member->is_platform_staff || ($test && ! $this->testLogin->allowsMember($member))
-                || ($real && $this->testLogin->isDedicatedMember($member))) {
+                || (! $test && $real && $this->testLogin->isDedicatedMember($member))) {
                 return Result::fail('无法登录此账号', ErrorCode::INVALID_CREDENTIALS);
             }
 
             $tokenName = match (true) {
-                $real => self::SMS_TOKEN_NAME,
                 $test => self::TEST_SMS_TOKEN_NAME,
+                $real => self::SMS_TOKEN_NAME,
                 default => self::LOCAL_SMS_TOKEN_NAME,
             };
 

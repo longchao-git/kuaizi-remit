@@ -24,6 +24,7 @@ return [
         'code_ttl' => (int) env('REMIT_SMS_CODE_TTL', 300),
         'max_attempts' => (int) env('REMIT_SMS_MAX_ATTEMPTS', 5),
         'test_autofill' => env('REMIT_SMS_TEST_AUTOFILL', false),
+        'apk_autofill_mobile' => env('REMIT_APK_SMS_AUTOFILL_MOBILE'),
         // channel=twilio 时生效；From 与 MessagingServiceSid 至少配置一个。
         'twilio' => [
             'account_sid' => env('TWILIO_ACCOUNT_SID'),

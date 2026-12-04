@@ -866,7 +866,12 @@ async function requestCode() {
     if (issuedFor !== number || remaining.value === 0) {
       if (smsLoginEnabled) {
         const result = await memberAuth.sendRemitSms(number);
-        testCode = smsAutofillEnabled ? result?.test_code : undefined;
+        let autofill = smsAutofillEnabled;
+        // #ifdef APP-PLUS
+        autofill ||= import.meta.env.VITE_REMIT_APK_SMS_AUTOFILL === "true"
+          && number.startsWith("+86") && uni.getSystemInfoSync().platform === "android";
+        // #endif
+        testCode = autofill ? result?.test_code : undefined;
       }
       if (loginMobile.value !== number || screen.value !== currentScreen) return;
       issuedFor = number;

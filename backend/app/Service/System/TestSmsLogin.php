@@ -4,7 +4,7 @@ namespace App\Service\System;
 
 use App\Model\System\User;
 
-/** 只允许显式配置的沙箱测试会员使用固定验证码。 */
+/** 管理专用测试会员的登录和模拟汇款资格。 */
 final class TestSmsLogin
 {
     /** 测试模式默认关闭，正式第三方地址、空手机号或无效验证码均不开放。 */
@@ -23,6 +23,29 @@ final class TestSmsLogin
         return $this->enabled() && hash_equals((string) config('remit.test_sms_login.mobile'), $mobile);
     }
 
+    /** 只在本地 SQLite 模拟环境中为指定大陆号码返回随机测试码。 */
+    private function apkAutofillEnabled(): bool
+    {
+        return app()->isLocal()
+            && config('database.default') === 'sqlite'
+            && config('remit.channel') === 'local'
+            && config('remit.sms.real_login_enabled') === true
+            && config('remit.sms.channel') === 'twilio'
+            && config('remit.sms.test_autofill') === true
+            && preg_match('/^\+861[3-9][0-9]{9}$/D', (string) config('remit.sms.apk_autofill_mobile')) === 1;
+    }
+
+    public function allowsApkAutofill(string $mobile): bool
+    {
+        return $this->apkAutofillEnabled() && hash_equals((string) config('remit.sms.apk_autofill_mobile'), $mobile);
+    }
+
+    /** 两种测试登录统一使用专用会员和专用会话。 */
+    public function usesDedicatedMember(string $mobile): bool
+    {
+        return $this->allows($mobile) || $this->allowsApkAutofill($mobile);
+    }
+
     /** 测试码由私有运行配置注入，不把真实测试凭据写入仓库。 */
     public function code(): string
     {
@@ -38,7 +61,7 @@ final class TestSmsLogin
     /** 已有测试会话随配置关闭而失效，也不能接管普通会员或员工。 */
     public function allowsMember(User $member): bool
     {
-        return $this->isDedicatedMember($member) && $this->allows($member->phone_e164);
+        return $this->isDedicatedMember($member) && $this->usesDedicatedMember($member->phone_e164);
     }
 
     /** 专用身份即使关闭固定码或切换渠道，也不会转成可真实汇款的普通会员。 */
@@ -53,11 +76,11 @@ final class TestSmsLogin
         return $mobile !== null && hash_equals($this->memberEmail($mobile), $member->email);
     }
 
-    /** 另行开启模拟，且只允许现有固定码的雅本沙箱环境。 */
+    /** APK 回填只在本地模拟环境开放，固定码的沙箱规则沿用原配置。 */
     public function simulationEnabled(): bool
     {
-        return config('remit.test_sms_login.simulation_enabled') === true
-            && config('yaband_remit.environment') === 'sandbox' && $this->enabled();
+        return $this->apkAutofillEnabled() || (config('remit.test_sms_login.simulation_enabled') === true
+            && config('yaband_remit.environment') === 'sandbox' && $this->enabled());
     }
 
     /** 模拟流程只接受专用会员的固定码会话。 */

@@ -117,6 +117,12 @@ App 默认接口根地址为 `https://api.kzremit.com/`，例如协议读取为 
 
 网校通用组件、原始图片和交互已按需恢复；首页“组件示例”可直接操作。复用入口、字号/内外边距与验证边界见 [组件基准](../docs/ui/visual-baseline.md)。
 
+## Android 测试包短信联调
+
+在本机私有打包配置设置 `VITE_REMIT_APK_SMS_AUTOFILL=true`，将 `VITE_APP_BASE_URL` 指向本机隔离测试 API。USB 真机测试可在 ADB 使用 `adb reverse tcp:8696 tcp:8696`，并将 API 地址设为 `http://127.0.0.1:8696/`。
+
+Laravel 独立测试进程使用 `APP_ENV=local`、独立 SQLite、`REMIT_CHANNEL=local`、`REMIT_SMS_CHANNEL=twilio`、`REMIT_REAL_SMS_LOGIN_ENABLED=true`、`REMIT_SMS_TEST_AUTOFILL=true`，在私有环境中设置 `REMIT_APK_SMS_AUTOFILL_MOBILE` 为唯一的已授权 `+86` 测试号码。该号码进入专用模拟会话。其他号码使用 Twilio 真正收码。离线推送送达仍使用符合现有设备绑定规则的会话验证。
+
 ## 系统推送（Google FCM 与 Apple APNs）
 
 1. 在 DCloud 开发者中心用实际 App ID 开通 UniPush 2.0，绑定与 HBuilderX 一致的 uniCloud 服务空间。本仓库提供阿里云服务空间目录的转发函数；项目使用其他服务商时将函数放入对应空间的 cloudfunctions 目录。

@@ -32,8 +32,13 @@ final class MemberSessionController extends AbstractController
             return $this->fail(503, '短信发送失败，请稍后重试');
         }
 
-        return $this->success($result, $sessions->isTestSmsMobile($input['mobile'])
-            ? '测试验证码已准备，请输入约定测试码' : '验证码已发送');
+        $message = match (true) {
+            array_key_exists('test_code', $result) => '测试验证码已回填',
+            $sessions->isTestSmsMobile($input['mobile']) => '测试验证码已准备，请输入约定测试码',
+            default => '验证码已发送',
+        };
+
+        return $this->success($result, $message);
     }
 
     public function loginSms(Request $request, MemberSessionService $sessions, MemberDeviceSignature $signatures): JsonResponse
