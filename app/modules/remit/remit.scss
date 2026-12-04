@@ -401,14 +401,10 @@
     font-size: 29rpx;
     line-height: 1.5;
   }
-  .spain-flag {
-    width: 26rpx;
-    height: 18rpx;
+  .country-flag {
+    width: 30rpx;
+    height: 28rpx;
     flex-shrink: 0;
-    border-radius: 2rpx;
-    background:
-      radial-gradient(ellipse at 35% 50%, #a64e29 0 12%, transparent 14%),
-      linear-gradient(#ad1726 0 25%, #f9c629 25% 75%, #ad1726 75%);
   }
   .agreement {
     margin-top: 50rpx;
@@ -880,10 +876,13 @@
     margin: 0 32rpx max(30rpx, env(safe-area-inset-bottom));
     border-radius: 40rpx;
     padding-top: 14rpx;
-  }
-  .country-sheet-empty {
     display: flex;
     flex-direction: column;
+    overflow: hidden;
+  }
+  .country-list {
+    flex: 1;
+    height: 0;
   }
   .country-dismiss {
     inset: 0 0 0 auto;
@@ -931,7 +930,7 @@
     border-radius: 0;
     border-bottom: 1rpx solid #eee;
   }
-  .country-choice .spain-flag {
+  .country-choice .country-flag {
     margin-left: 12rpx;
   }
   .aio-sheet {

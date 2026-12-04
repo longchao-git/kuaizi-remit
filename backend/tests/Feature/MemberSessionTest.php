@@ -3,8 +3,15 @@
 namespace Tests\Feature;
 
 use App\Model\System\User;
+use App\Service\System\MemberSessionService;
+use App\Service\System\RemitLoginPhone;
+use App\Service\System\TestSmsLogin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use libphonenumber\PhoneNumberFormat;
+use libphonenumber\PhoneNumberType;
+use libphonenumber\PhoneNumberUtil;
 use Tests\TestCase;
 
 class MemberSessionTest extends TestCase
@@ -17,7 +24,7 @@ class MemberSessionTest extends TestCase
         config(['remit.local_sms_login' => true, 'remit.sms.test_autofill' => true]);
         $mobile = ['mobile' => '+34600000000'];
 
-        $this->postJson('/api/app/auth/sms-code', ['mobile' => '+33600000000'])->assertUnprocessable();
+        $this->postJson('/api/app/auth/sms-code', ['mobile' => '+447911123456'])->assertUnprocessable();
         $code = $this->postJson('/api/app/auth/sms-code', $mobile)
             ->assertJsonPath('data.sent', true)
             ->json('data.test_code');
@@ -77,6 +84,65 @@ class MemberSessionTest extends TestCase
         $this->postJson('/api/app/auth/sms-login', ['mobile' => $input['mobile'], 'code' => $code])
             ->assertJsonPath('code', 1001);
         $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_public_sms_login_requires_the_twilio_channel(): void
+    {
+        $this->app->instance('env', 'production');
+        config(['remit.sms.real_login_enabled' => true, 'remit.sms.channel' => 'log']);
+
+        $this->postJson('/app/auth/sms-code', ['mobile' => '+8613912345678'])->assertNotFound();
+        $this->assertDatabaseCount('sms_codes', 0);
+    }
+
+    public function test_public_twilio_code_registers_an_ordinary_member_and_never_returns_the_code(): void
+    {
+        $this->app->instance('env', 'production');
+        config([
+            'remit.sms.real_login_enabled' => true,
+            'remit.sms.channel' => 'twilio',
+            'remit.sms.test_autofill' => true,
+            'remit.sms.twilio.account_sid' => 'AC'.str_repeat('a', 32),
+            'remit.sms.twilio.api_key_sid' => 'SK'.str_repeat('a', 32),
+            'remit.sms.twilio.api_key_secret' => 'mock-secret',
+            'remit.sms.twilio.from' => '+15005550006',
+            'remit.test_sms_login.enabled' => true,
+            'remit.test_sms_login.mobile' => '+34600000000',
+            'remit.test_sms_login.code' => '123456',
+            'yaband_remit.base_url' => 'https://remittestv2.yabandpay.com',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake(['api.twilio.com/*' => Http::response(['sid' => 'SM'.str_repeat('a', 32), 'status' => 'queued'], 201)]);
+        $mobile = ['mobile' => '+8613912345678'];
+
+        $this->assertFalse(app(TestSmsLogin::class)->enabled());
+        $this->postJson('/app/auth/sms-code', ['mobile' => '+861012345678'])->assertUnprocessable();
+        $this->postJson('/app/auth/sms-code', $mobile)->assertJsonPath('data.sent', true)->assertJsonMissingPath('data.test_code');
+        Http::assertSentCount(1);
+        [$request] = Http::recorded()->first();
+        $this->assertSame($mobile['mobile'], $request['To']);
+        $this->assertSame(1, preg_match('/验证码：([0-9]{6})/', $request['Body'], $message));
+        $incorrectCode = ((int) $message[1][0] + 1) % 10 .substr($message[1], 1);
+        $this->postJson('/app/auth/sms-login', $mobile + ['code' => $incorrectCode])->assertJsonPath('code', 1001);
+        $login = $this->postJson('/app/auth/sms-login', $mobile + ['code' => $message[1]])
+            ->assertJsonPath('code', 0)->assertJsonPath('data.member.masked_phone', '+86 ••••• 5678');
+        $this->postJson('/app/auth/sms-login', $mobile + ['code' => $message[1]])->assertJsonPath('code', 1001);
+        $this->assertDatabaseHas('personal_access_tokens', ['name' => MemberSessionService::SMS_TOKEN_NAME]);
+        $this->withToken($login->json('data.token'))->getJson('/app/auth/current')->assertJsonPath('data.masked_phone', '+86 ••••• 5678');
+    }
+
+    public function test_sms_number_accepts_mobile_formats_only_in_the_requested_regions(): void
+    {
+        $util = PhoneNumberUtil::getInstance();
+        $regions = ['AT', 'BE', 'BG', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK', 'CN'];
+        foreach ($regions as $region) {
+            $example = $util->getExampleNumberForType($region, PhoneNumberType::MOBILE);
+            $this->assertNotNull($example, $region);
+            $this->assertNotNull(RemitLoginPhone::parse($util->format($example, PhoneNumberFormat::E164)), $region);
+        }
+        $this->assertNull(RemitLoginPhone::parse('+447911123456'));
+        $this->assertNull(RemitLoginPhone::parse('+330612345678'));
+        $this->assertNull(RemitLoginPhone::parse('+861012345678'));
     }
 
     public function test_local_account_can_sign_in_and_restore_its_session(): void

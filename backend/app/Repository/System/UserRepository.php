@@ -5,6 +5,7 @@ namespace App\Repository\System;
 use App\Model\System\User;
 use App\Repository\AbstractRepository;
 use App\Service\System\PhoneLookup;
+use App\Service\System\RemitLoginPhone;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -96,7 +97,7 @@ final class UserRepository extends AbstractRepository
         if (ctype_digit($keyword)) {
             $id = filter_var($keyword, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             $query->whereKey($id === false ? 0 : $id);
-        } elseif (preg_match('/^\+34[67][0-9]{8}$/D', $keyword) === 1) {
+        } elseif (RemitLoginPhone::parse($keyword) !== null) {
             $query->where('phone_lookup', app(PhoneLookup::class)->digest($keyword));
         } elseif ($keyword !== '') {
             $pattern = '%'.strtr($keyword, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';

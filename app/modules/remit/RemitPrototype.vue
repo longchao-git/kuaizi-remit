@@ -392,7 +392,7 @@
       <view class="tile profile">
         <text class="avatar">林</text
         ><view class="tile-copy"
-          ><text>LIN ••••</text><text class="muted">+34 {{ phone }}</text></view
+          ><text>LIN ••••</text><text class="muted">{{ phone }}</text></view
         >
       </view>
       <view class="support-banner profile-stats line">
@@ -860,7 +860,7 @@ function openSetting(item: PreviewSetting) {
   }
   uni.showModal({
     title: item.label,
-    content: item.label === "手机号码" ? "+34 " + props.phone : item.description,
+    content: item.label === "手机号码" ? props.phone : item.description,
     showCancel: false,
   });
 }

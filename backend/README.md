@@ -59,7 +59,9 @@ docker logs -f kuaizi-remit-api
 
 App 开发模式设置 `VITE_REMIT_LOCAL_LOGIN=true` 后，登录页会显示「使用测试账号」。试算需另设置 `REMIT_LOCAL_RATE_TEN_THOUSANDTHS`（如 `80540` 表示 `8.0540`），并通过后台保存费用和 ETA 规则。试算不锁汇、不生成订单、不能付款。环境或邮箱配置关闭后，已签发的联调令牌也失效。
 
-App 也可用西班牙手机号和短信验证码登录。先执行数据库迁移，再在本地后端设置 app 环境为 local、`REMIT_LOCAL_SMS_LOGIN=true`、`REMIT_SMS_CHANNEL=log`。开启 `REMIT_SMS_TEST_AUTOFILL=true` 后，`/api/app/auth/sms-code` 会在响应里返回随机验证码，App 开发模式自动回填，无需真实短信。验证码 5 分钟有效、单次使用、最多试 5 次。测试登录默认关闭，只在 App 开发模式显示。同号首次登录会创建测试会员，之后复用该会员。线上 API 和线上会话不接受本地测试登录。生产短信渠道尚未接入，生产环境该流程返回 404。
+App 短信登录接受欧元区 21 个成员国和中国大陆 `+86` 手机号。真实发送使用 `REMIT_REAL_SMS_LOGIN_ENABLED=true`、`REMIT_SMS_CHANNEL=twilio` 和私有 Twilio 配置。启用后，旧固定码会话失效，接口只返回发送状态。验证码默认 5 分钟有效，只能使用一次。
+
+本地开发可在完成数据库迁移后配置 `REMIT_LOCAL_SMS_LOGIN=true`、`REMIT_SMS_CHANNEL=log` 和 `REMIT_SMS_TEST_AUTOFILL=true`，由本地接口返回随机验证码供 App 开发模式回填。这组配置只在 local 环境生效。
 
 ### 固定验证码账号的模拟流程
 

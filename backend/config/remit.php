@@ -19,6 +19,7 @@ return [
         'code' => env('REMIT_TEST_SMS_LOGIN_CODE'),
     ],
     'sms' => [
+        'real_login_enabled' => env('REMIT_REAL_SMS_LOGIN_ENABLED', false),
         'channel' => env('REMIT_SMS_CHANNEL', 'log'),
         'code_ttl' => (int) env('REMIT_SMS_CODE_TTL', 300),
         'max_attempts' => (int) env('REMIT_SMS_MAX_ATTEMPTS', 5),

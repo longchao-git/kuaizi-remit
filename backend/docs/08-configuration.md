@@ -10,6 +10,7 @@
 | `REMIT_LOCAL_LOGIN_EMAIL` | 空 | 本地联调账号邮箱；为空时 `/app/auth/local-login` 返回 404 |
 | `REMIT_LOCAL_RATE_TEN_THOUSANDTHS` | 空 | 本地试算汇率（万分位整数，`80540` = 8.0540）；仅 `APP_ENV=local` 且无上游汇率时使用 |
 | `REMIT_LOCAL_SMS_LOGIN` | `false` | 本地短信登录总开关（仅 local 环境生效） |
+| `REMIT_REAL_SMS_LOGIN_ENABLED` | `false` | 公网真实 SMS 登录开关，需同时选择 `twilio`。开启时禁用固定码登录。 |
 | `REMIT_TEST_SMS_LOGIN_ENABLED` | `false` | 沙箱固定验证码登录开关 |
 | `REMIT_TEST_SMS_LOGIN_MOBILE` | 空 | 唯一允许的测试手机号，格式 `+34[67]xxxxxxxx` |
 | `REMIT_TEST_SMS_LOGIN_CODE` | 空 | 6 位固定验证码 |

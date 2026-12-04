@@ -18,6 +18,8 @@ final class MemberSessionService
 
     public const LOCAL_SMS_TOKEN_NAME = 'remit-local-sms';
 
+    public const SMS_TOKEN_NAME = 'remit-sms';
+
     public const TEST_SMS_TOKEN_NAME = 'remit-test-sms';
 
     /** 复用会员仓储、验证码与事务，并单独注入沙箱测试登录策略。 */
@@ -60,16 +62,22 @@ final class MemberSessionService
         return app()->isLocal() && config('remit.local_sms_login') === true;
     }
 
-    /** 本地短信与显式开启的专用沙箱测试登录分别判定。 */
-    public function smsEnabled(): bool
+    /** 公网短信登录必须显式开启，并且正在使用真实发送渠道。 */
+    public function realSmsEnabled(): bool
     {
-        return $this->localSmsEnabled() || $this->testLogin->enabled();
+        return config('remit.sms.real_login_enabled') === true && config('remit.sms.channel') === 'twilio';
     }
 
-    /** 非本地环境只接受获准的唯一测试号码。 */
+    /** 真实发送、本地联调和沙箱测试分别判定。 */
+    public function smsEnabled(): bool
+    {
+        return $this->realSmsEnabled() || $this->localSmsEnabled() || $this->testLogin->enabled();
+    }
+
+    /** 真实短信和本地联调可用普通号码，固定码只接受获准号码。 */
     public function allowsSmsMobile(string $mobile): bool
     {
-        return $this->localSmsEnabled() || $this->testLogin->allows($mobile);
+        return $this->realSmsEnabled() || $this->localSmsEnabled() || $this->testLogin->allows($mobile);
     }
 
     /** 让发送响应明确区分测试码与真实短信。 */
@@ -87,14 +95,22 @@ final class MemberSessionService
 
         return $this->database->transaction(function () use ($mobile, $devicePublicKey): Result {
             $test = $this->testLogin->allows($mobile);
+            $real = $this->realSmsEnabled();
             $member = $test
                 ? $this->users->findOrRegisterTestMobile($mobile, $this->testLogin->memberEmail($mobile))
                 : $this->users->findOrRegisterMobile($mobile);
-            if ($member->is_platform_staff || ($test && ! $this->testLogin->allowsMember($member))) {
+            if ($member->is_platform_staff || ($test && ! $this->testLogin->allowsMember($member))
+                || ($real && $this->testLogin->isDedicatedMember($member))) {
                 return Result::fail('无法登录此账号', ErrorCode::INVALID_CREDENTIALS);
             }
 
-            return $this->start($member, $test ? self::TEST_SMS_TOKEN_NAME : self::LOCAL_SMS_TOKEN_NAME, $devicePublicKey);
+            $tokenName = match (true) {
+                $real => self::SMS_TOKEN_NAME,
+                $test => self::TEST_SMS_TOKEN_NAME,
+                default => self::LOCAL_SMS_TOKEN_NAME,
+            };
+
+            return $this->start($member, $tokenName, $devicePublicKey);
         }, attempts: 3);
     }
 

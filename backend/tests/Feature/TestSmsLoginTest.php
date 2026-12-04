@@ -65,10 +65,21 @@ final class TestSmsLoginTest extends TestCase
         $other = ['mobile' => '+34600000001'];
         $this->postJson('/app/auth/sms-code', $other)->assertJsonPath('code', 403);
         $this->postJson('/app/auth/sms-login', $other + ['code' => '123456'])->assertJsonPath('code', 1001);
-        $this->postJson('/app/auth/sms-code', ['mobile' => '+33600000000'])->assertUnprocessable();
+        $this->postJson('/app/auth/sms-code', ['mobile' => '+33600000000'])->assertJsonPath('code', 403);
+        $this->postJson('/app/auth/sms-code', ['mobile' => '+447911123456'])->assertUnprocessable();
         $this->postJson('/app/auth/sms-code', [])->assertUnprocessable();
         $this->assertDatabaseCount('users', 0);
         $this->assertDatabaseCount('sms_codes', 0);
+        Http::assertNothingSent();
+    }
+
+    public function test_enabling_public_sms_does_not_accept_an_already_issued_fixed_code(): void
+    {
+        $this->issue();
+        config(['remit.sms.real_login_enabled' => true, 'remit.sms.channel' => 'twilio']);
+
+        $this->postJson('/app/auth/sms-login', ['mobile' => self::MOBILE, 'code' => '123456'])->assertJsonPath('code', 1001);
+        $this->assertDatabaseCount('users', 0);
         Http::assertNothingSent();
     }
 

@@ -3,6 +3,7 @@
 namespace App\Model\System;
 
 use App\Service\System\PhoneLookup;
+use App\Service\System\RemitLoginPhone;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -40,12 +41,13 @@ class User extends Authenticatable
 
     protected $table = 'users';
 
-    /** 会员视图仅显示西班牙区号和号码末四位。 */
+    /** 会员视图仅显示国际区号和号码末四位。 */
     public function maskedPhone(): ?string
     {
         $phone = $this->phone_e164;
+        $parsed = $phone === null ? null : RemitLoginPhone::parse($phone);
 
-        return $phone !== null && preg_match('/^\+34[67][0-9]{8}$/D', $phone) === 1 ? '+34 ••••• '.substr($phone, -4) : null;
+        return $parsed === null ? null : '+'.$parsed->getCountryCode().' ••••• '.substr($phone, -4);
     }
 
     /** 业务内部仍读取标准号码，模型序列化只使用显式脱敏视图。 */

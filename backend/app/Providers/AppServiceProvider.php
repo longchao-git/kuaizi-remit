@@ -83,6 +83,10 @@ class AppServiceProvider extends ServiceProvider
                 return app(MemberSessionService::class)->localSmsEnabled()
                     && $member instanceof User && ! $member->is_platform_staff && $member->phone_e164 !== null;
             }
+            if ($token->name === MemberSessionService::SMS_TOKEN_NAME) {
+                return $account instanceof User && ! $account->is_platform_staff && $account->phone_e164 !== null
+                    && ! app(TestSmsLogin::class)->isDedicatedMember($account);
+            }
             if ($token->name === MemberSessionService::TEST_SMS_TOKEN_NAME) {
                 $member = $token->tokenable;
 

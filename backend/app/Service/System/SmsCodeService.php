@@ -15,6 +15,8 @@ final class SmsCodeService
 {
     public const SCENE_LOGIN = 'login';
 
+    private const SCENE_REAL_LOGIN = 'login-real';
+
     /** 测试码和普通短信共用哈希存储及单次消费规则。 */
     public function __construct(
         private SmsCodeRepository $codes,
@@ -33,16 +35,17 @@ final class SmsCodeService
         $test = $this->testLogin->allows($mobile);
         $code = $test ? $this->testLogin->code() : (string) random_int(100000, 999999);
         $ttl = (int) config('remit.sms.code_ttl', 300);
+        $scene = $this->storageScene();
 
         $this->codes->purgeExpired();
-        $this->codes->replace($mobile, self::SCENE_LOGIN, $this->hash($code), now()->addSeconds($ttl), $ip);
+        $this->codes->replace($mobile, $scene, $this->hash($code), now()->addSeconds($ttl), $ip);
 
         try {
             if (! $test) {
                 $this->channel->send($mobile, $code, self::SCENE_LOGIN);
             }
         } catch (Throwable $error) {
-            $this->codes->forget($mobile, self::SCENE_LOGIN);
+            $this->codes->forget($mobile, $scene);
             report($error);
 
             throw new RuntimeException('短信发送失败，请稍后重试', 0, $error);
@@ -56,12 +59,14 @@ final class SmsCodeService
     /** 校验并消费验证码；错误次数、过期与单次使用都在事务内处理。 */
     public function verify(string $mobile, string $code): bool
     {
-        return $this->database->transaction(function () use ($mobile, $code): bool {
-            $record = $this->codes->lockActive($mobile, self::SCENE_LOGIN);
+        $scene = $this->storageScene();
+
+        return $this->database->transaction(function () use ($mobile, $code, $scene): bool {
+            $record = $this->codes->lockActive($mobile, $scene);
 
             if ($record === null || $record->expires_at->isPast()) {
                 if ($record !== null) {
-                    $this->codes->forget($mobile, self::SCENE_LOGIN);
+                    $this->codes->forget($mobile, $scene);
                 }
 
                 return false;
@@ -69,7 +74,7 @@ final class SmsCodeService
 
             $maxAttempts = (int) config('remit.sms.max_attempts', 10);
             if ($record->attempts >= $maxAttempts) {
-                $this->codes->forget($mobile, self::SCENE_LOGIN);
+                $this->codes->forget($mobile, $scene);
 
                 return false;
             }
@@ -80,10 +85,16 @@ final class SmsCodeService
                 return false;
             }
 
-            $this->codes->forget($mobile, self::SCENE_LOGIN);
+            $this->codes->forget($mobile, $scene);
 
             return true;
         }, attempts: 3);
+    }
+
+    /** 切换真实登录时，先前签发的固定码或本地验证码无法用于注册。 */
+    private function storageScene(): string
+    {
+        return config('remit.sms.real_login_enabled') === true ? self::SCENE_REAL_LOGIN : self::SCENE_LOGIN;
     }
 
     private function hash(string $code): string
@@ -93,6 +104,7 @@ final class SmsCodeService
 
     private function testCodeEnabled(): bool
     {
-        return app()->isLocal() && config('remit.sms.test_autofill') === true;
+        return app()->isLocal() && config('remit.sms.real_login_enabled') !== true
+            && config('remit.sms.test_autofill') === true;
     }
 }

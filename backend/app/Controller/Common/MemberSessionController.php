@@ -8,6 +8,7 @@ use App\Controller\AbstractController;
 use App\Repository\System\UserRepository;
 use App\Service\System\MemberDeviceSignature;
 use App\Service\System\MemberSessionService;
+use App\Service\System\RemitLoginPhone;
 use App\Service\System\SmsCodeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,14 +16,12 @@ use RuntimeException;
 
 final class MemberSessionController extends AbstractController
 {
-    private const SPANISH_MOBILE = 'regex:/^\+34[67][0-9]{8}$/D';
-
     public function sendSms(Request $request, MemberSessionService $sessions, SmsCodeService $codes): JsonResponse
     {
         if (! $sessions->smsEnabled()) {
             return $this->smsUnavailable();
         }
-        $input = $request->validate(['mobile' => ['required', 'string', self::SPANISH_MOBILE]]);
+        $input = $request->validate(['mobile' => $this->mobileRules()]);
         if (! $sessions->allowsSmsMobile($input['mobile'])) {
             return $this->fail(403, '当前仅开放专用测试手机号');
         }
@@ -43,7 +42,7 @@ final class MemberSessionController extends AbstractController
             return $this->smsUnavailable();
         }
         $input = $request->validate([
-            'mobile' => ['required', 'string', self::SPANISH_MOBILE],
+            'mobile' => $this->mobileRules(),
             'code' => ['required', 'string', 'regex:/^[0-9]{6}$/D'],
             'device_public_key' => $this->deviceRules($signatures),
         ]);
@@ -76,6 +75,16 @@ final class MemberSessionController extends AbstractController
         $users->revokeSession($request->user()->currentAccessToken());
 
         return $this->success(true);
+    }
+
+    /** 发送与校验使用同一套地区和号码规则。 */
+    private function mobileRules(): array
+    {
+        return ['bail', 'required', 'string', 'max:16', static function (string $attribute, string $value, callable $fail): void {
+            if (RemitLoginPhone::parse($value) === null) {
+                $fail('请输入有效的欧元区或中国大陆手机号码');
+            }
+        }];
     }
 
     private function deviceRules(MemberDeviceSignature $signatures): array

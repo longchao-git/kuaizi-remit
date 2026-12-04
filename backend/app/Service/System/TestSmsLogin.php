@@ -10,7 +10,8 @@ final class TestSmsLogin
     /** 测试模式默认关闭，正式第三方地址、空手机号或无效验证码均不开放。 */
     public function enabled(): bool
     {
-        return config('remit.test_sms_login.enabled') === true
+        return config('remit.sms.real_login_enabled') !== true
+            && config('remit.test_sms_login.enabled') === true
             && rtrim((string) config('yaband_remit.base_url'), '/') === 'https://remittestv2.yabandpay.com'
             && preg_match('/^\+34[67][0-9]{8}$/D', (string) config('remit.test_sms_login.mobile')) === 1
             && preg_match('/^[0-9]{6}$/D', $this->code()) === 1;

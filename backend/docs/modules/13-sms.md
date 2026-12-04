@@ -4,7 +4,7 @@
 
 - 生成、发送、校验 6 位短信验证码。
 - 验证码只存哈希，单次消费，限制尝试次数与有效期。
-- 通过可替换渠道发送（日志 / 空实现 / 未来的真实渠道）。
+- 通过可替换渠道发送（日志、空实现、Twilio）。
 
 ## 2. 涉及类
 
@@ -113,7 +113,7 @@ Twilio 渠道的配置全部来自 `config/remit.php` 的 `sms.twilio`：
 { "sent": true, "test_code": "123456" }
 ```
 
-`test_code` 仅在 `app()->isLocal() && REMIT_SMS_TEST_AUTOFILL === true` 时出现，且只对**非测试号码**（即随机生成的真实流程）返回。
+`test_code` 仅在 local 环境、启用 `REMIT_SMS_TEST_AUTOFILL`、关闭真实短信登录且未使用固定码时返回。
 
 ## 5. 哈希
 
@@ -155,7 +155,7 @@ hash_hmac('sha256', $code, (string) config('app.key'))
 | 字段 | 说明 |
 | --- | --- |
 | `mobile_e164` | 手机号 |
-| `scene` | 场景，当前只有 `login` |
+| `scene` | `login-real` 用于真实短信登录，`login` 用于本地及固定码联调 |
 | `code_hash` | HMAC-SHA256 |
 | `attempts` | 已尝试次数 |
 | `expires_at` | 过期时间 |
@@ -189,17 +189,20 @@ RateLimiter::for('sms-login', [
 `MemberSessionService::smsEnabled()`：
 
 ```php
-localSmsEnabled() || testLogin->enabled()
+realSmsEnabled() || localSmsEnabled() || testLogin->enabled()
 ```
 
 | 条件 | 说明 |
 | --- | --- |
+| `realSmsEnabled()` | `REMIT_REAL_SMS_LOGIN_ENABLED=true` 且 `REMIT_SMS_CHANNEL=twilio`。普通会员使用 Twilio 送达的验证码。 |
 | `localSmsEnabled()` | `APP_ENV=local` 且 `REMIT_LOCAL_SMS_LOGIN=true` |
 | `testLogin->enabled()` | 见 [01-auth.md](01-auth.md#33-沙箱固定验证码) |
 
 都不满足时 `/app/auth/sms-code` 与 `/app/auth/sms-login` 返回 404「短信登录暂未开放」。
 
-`allowsSmsMobile()` 进一步限制：本地短信模式接受任意西班牙手机号；测试模式只接受配置的唯一号码，其他号码返回 403「当前仅开放专用测试手机号」。
+发送和校验均接受欧元区 21 个成员国及中国大陆 `+86` 的手机号码，服务端要求规范 E.164。只启用固定码模式时，仍只接受配置的唯一测试号码，其他合法号码返回 403「当前仅开放专用测试手机号」。
+
+开启真实短信登录会禁用旧固定码路径及已有固定码会话。真实验证码单独存储在 `login-real` 场景，切换前签发的验证记录无法用于真实注册。客户端响应只返回发送状态，验证码由 Twilio 送达。
 
 ## 10. 关键规则
 
@@ -207,7 +210,7 @@ localSmsEnabled() || testLogin->enabled()
 2. **单次消费**：成功即删除。
 3. **次数上限**：5 次失败后必须重发。
 4. **发送失败回滚**：渠道异常时删除记录，避免用户拿到一个永远不会到达的验证码。
-5. **配置关闭即关闭**：非 local 环境默认完全没有短信登录能力。
+5. **显式开通**：真实短信登录默认关闭，需启用真实通道与登录开关。
 6. **日志脱敏**：`LogSmsChannel` / `TwilioSmsChannel` 只记录 `+34****78` 形式，不记录正文、验证码或凭据。
 7. **不落上游原文**：Twilio 失败只保留数值错误码（如 `21211`），响应消息可能含手机号，不写入日志或异常消息。
 8. **不重试**：短信发送失败直接回滚验证码，避免重复计费。

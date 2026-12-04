@@ -141,7 +141,7 @@
             <view><text class="brand-name">筷子闪汇</text><text class="brand-en">KUAIZI REMIT</text></view>
           </view>
           <text class="heading">欢迎使用筷子闪汇</text>
-          <text class="description">输入西班牙手机号，登录或创建您的账户</text>
+          <text class="description">输入手机号，登录或创建您的账户</text>
           <view class="phone card">
             <button
               role="button"
@@ -150,12 +150,13 @@
               aria-label="选择国家"
               @tap="openCountryPicker"
             >
-              <view class="spain-flag" /><text>+34</text>
+              <image class="country-flag" :src="selectedRegion.flag" mode="aspectFit" aria-hidden="true" />
+              <text>{{ selectedRegion.dial }}</text>
             </button>
             <input
               v-model="mobile"
               type="number"
-              maxlength="9"
+              maxlength="16"
               placeholder="请输入手机号"
               placeholder-class="remit-phone-placeholder"
               aria-label="手机号"
@@ -196,7 +197,7 @@
         <view class="body otp">
           <view class="mail"><image src="/static/remit/mail.svg" mode="aspectFit" /></view>
           <text class="heading">输入验证码</text>
-          <text class="description">验证手机号 +34 {{ maskedMobile }}</text>
+          <text class="description">验证手机号 {{ maskedMobile }}</text>
           <view class="otp-field">
             <view v-for="n in 6" :key="n" class="digit" :class="{ current: n === Math.min(code.length + 1, 6) }">{{
               code[n - 1]
@@ -315,7 +316,7 @@
     </view>
     <view v-if="countryOpen" class="sheet-overlay country-overlay">
       <view class="sheet-scrim" aria-hidden="true" @tap="closeSheet" />
-      <view class="sheet country-sheet" :class="{ 'country-sheet-empty': !showsSpain }"
+      <view class="sheet country-sheet"
         role="dialog" aria-modal="true" aria-label="选择国家">
         <view class="top">
           <button
@@ -336,9 +337,14 @@
           aria-label="搜索国家或区号"
           maxlength="30"
         />
-        <button v-if="showsSpain" role="button" tabindex="0" class="country-choice inline" @tap="closeSheet">
-          <text>西班牙</text><view class="spain-flag" /><text>+34</text>
-        </button>
+        <scroll-view v-if="visibleRegions.length" class="country-list" scroll-y>
+          <button v-for="region in visibleRegions" :key="region.iso" role="button" tabindex="0"
+            class="country-choice inline" :aria-pressed="region.iso === selectedRegion.iso" @tap="selectRegion(region)">
+            <text>{{ region.label }}</text>
+            <image class="country-flag" :src="region.flag" mode="aspectFit" aria-hidden="true" />
+            <text>{{ region.dial }}</text>
+          </button>
+        </scroll-view>
         <RemitEmptyState v-else title="没有匹配的可用国家或区号" />
       </view>
     </view>
@@ -364,6 +370,8 @@ import { getErrorMessage } from "@/shared/utils/error";
 import RemitPrototype from "./RemitPrototype.vue";
 import RemitLocalSession from "./RemitLocalSession.vue";
 import RemitEmptyState from "./RemitEmptyState.vue";
+import { loginRegions, normalizeLoginMobile } from "./loginPhone";
+import type { LoginRegion } from "./loginPhone";
 import ChoiceSheet from "@/components/choice-sheet/ChoiceSheet.vue";
 import { screens } from "./prototypeScreens";
 import { createIdentityNotification, createOrderNotification, notifications, orders } from "./previewContent";
@@ -424,13 +432,21 @@ interface PreviewLocation {
 }
 const history: PreviewLocation[] = [];
 const mobile = ref("");
+const selectedRegion = ref<LoginRegion>(loginRegions[0]);
+const loginMobile = computed(() => {
+  const region = selectedRegion.value;
+  if (demoEnabled && region.iso === "ES" && /^\d{9}$/.test(mobile.value)) {
+    return region.dial + mobile.value;
+  }
+  return normalizeLoginMobile(mobile.value, region);
+});
 const code = ref("");
 const demoCode = "805426";
 let issuedFor = "";
 const accepted = ref(false);
 const loginError = ref("");
 const codeError = ref("");
-watch([mobile, accepted], () => {
+watch([mobile, selectedRegion, accepted], () => {
   loginError.value = "";
 });
 watch(code, () => {
@@ -438,9 +454,11 @@ watch(code, () => {
 });
 const countryOpen = ref(false);
 const countrySearch = ref("");
-const showsSpain = computed(() => {
-  const query = countrySearch.value.trim().toLowerCase().replace(/\s+/g, "");
-  return ["西班牙", "spain", "españa", "+34"].some((label) => label.includes(query));
+const visibleRegions = computed(() => {
+  const query = countrySearch.value.trim().toLowerCase();
+  return loginRegions.filter(({ iso, label, aliases, dial }) =>
+    [iso, label, aliases, dial].some(value => value.toLowerCase().includes(query)),
+  );
 });
 const amount = ref("100");
 const payout = ref("中国银行 · 2198");
@@ -496,9 +514,11 @@ const fee = computed(() => formatAmount(quote.value.fee));
 const canStartRemit = computed(() => quote.value.canStart);
 const validCode = computed(() => /^\d{6}$/.test(code.value));
 const received = computed(() => formatAmount(quote.value.received));
-const maskedMobile = computed(() =>
-  mobile.value ? mobile.value[0] + "•• ••• ••" + mobile.value.slice(-1) : "***",
-);
+const maskedMobile = computed(() => {
+  const dial = selectedRegion.value.dial;
+  const national = loginMobile.value?.slice(dial.length);
+  return national ? `${dial} ${national[0]}•• ••• ••${national.slice(-1)}` : `${dial} ***`;
+});
 let smsTimer: ReturnType<typeof setInterval> | undefined;
 let resendAt = 0;
 
@@ -622,6 +642,11 @@ function closeSheet() {
 function openCountryPicker() {
   countrySearch.value = "";
   countryOpen.value = true;
+}
+
+function selectRegion(region: LoginRegion) {
+  selectedRegion.value = region;
+  closeSheet();
 }
 
 function chooseCoupon() {
@@ -828,11 +853,10 @@ async function requestCode() {
   if (smsBusy.value) return;
   const error = screen.value === 3 ? codeError : loginError;
   error.value = "";
-  const number = mobile.value;
+  const number = loginMobile.value;
   const currentScreen = screen.value;
-  const validMobile = smsLoginEnabled ? /^[67]\d{8}$/ : /^\d{9}$/;
-  if (!validMobile.test(number) || !accepted.value) {
-    error.value = accepted.value ? "请输入有效的西班牙手机号" : "请先阅读并同意协议";
+  if (!number || !accepted.value) {
+    error.value = accepted.value ? "请输入所选地区的有效手机号" : "请先阅读并同意协议";
     return;
   }
   refreshCountdown();
@@ -841,10 +865,10 @@ async function requestCode() {
     let testCode: string | undefined;
     if (issuedFor !== number || remaining.value === 0) {
       if (smsLoginEnabled) {
-        const result = await memberAuth.sendRemitSms("+34" + number);
+        const result = await memberAuth.sendRemitSms(number);
         testCode = smsAutofillEnabled ? result?.test_code : undefined;
       }
-      if (mobile.value !== number || screen.value !== currentScreen) return;
+      if (loginMobile.value !== number || screen.value !== currentScreen) return;
       issuedFor = number;
       startCountdown();
     }
@@ -866,7 +890,7 @@ function syncCodeOnBlur(event: { detail: { value?: string } }) {
 
 async function verifyCode() {
   if (smsBusy.value) return;
-  if (!validCode.value || mobile.value !== issuedFor || (!smsLoginEnabled && (!demoEnabled || code.value !== demoCode))) {
+  if (!validCode.value || loginMobile.value !== issuedFor || (!smsLoginEnabled && (!demoEnabled || code.value !== demoCode))) {
     codeError.value = "验证码错误，请重新输入";
     return;
   }
@@ -875,8 +899,8 @@ async function verifyCode() {
     codeError.value = "";
     if (smsLoginEnabled) {
       const number = issuedFor;
-      const result = await memberAuth.loginRemitSms("+34" + number, code.value);
-      if (screen.value !== 3 || mobile.value !== number) return;
+      const result = await memberAuth.loginRemitSms(number, code.value);
+      if (screen.value !== 3 || loginMobile.value !== number) return;
       pendingLogin = result;
     }
     if (screen.value === 3) go(4);
