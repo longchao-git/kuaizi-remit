@@ -20,6 +20,7 @@ final readonly class LocalRemittanceChannel implements RemittanceChannel, Remitt
     public function __construct(
         private RemittanceOrderRepository $orders,
         private YabandRemitMemberRepository $members,
+        private MemberSimulatedRecipientService $recipients,
         private string $scope = RemittanceChannels::LOCAL,
         private ?string $step = null,
     ) {}
@@ -91,24 +92,34 @@ final readonly class LocalRemittanceChannel implements RemittanceChannel, Remitt
             return [];
         }
 
-        return [[
-            'reference' => (string) Uuid::uuid5(Uuid::NAMESPACE_URL, 'kuaizi-remit:local:'.$link->uid.':'.$payoutMethod),
-            'label' => $payoutMethod === 'wechat' ? '模拟本人微信 · 0000' : '模拟本人银行卡 · 0000',
-        ]];
+        return [
+            [
+                'reference' => (string) Uuid::uuid5(Uuid::NAMESPACE_URL, 'kuaizi-remit:local:'.$link->uid.':'.$payoutMethod),
+                'label' => $payoutMethod === 'wechat' ? '模拟本人微信 · 0000' : '模拟本人银行卡 · 0000',
+                'relationship' => '01',
+            ],
+            ...$this->recipients->accounts($member, $this->scope, $payoutMethod),
+        ];
     }
 
     public function prepare(User $member, array $snapshot, string $payoutAccount, string $ip): array
     {
-        $account = $this->accounts($member, $snapshot['payout_method'])[0]['reference'] ?? null;
-        if ($account === null || $payoutAccount !== $account) {
+        $account = collect($this->accounts($member, $snapshot['payout_method']))->firstWhere('reference', $payoutAccount);
+        if ($account === null || ($account['revision'] ?? null) !== ($snapshot['simulation_recipient_revision'] ?? null)) {
             throw new YabandException('请选择当前会员的模拟收款账户。');
         }
         $declaration = $snapshot['declaration'];
 
-        return ['white_label' => true, 'replay_safe' => true, 'fields' => ['payee' => [
-            'relationship' => '01', 'source_of_funds' => $declaration['source_of_funds'],
-            'purpose_and_explanation_of_the_transfer' => $declaration['purpose'], 'explanation' => $declaration['explanation'],
-        ]]];
+        return [
+            'white_label' => true, 'replay_safe' => true,
+            'fields' => ['payee' => [
+                'relationship' => $account['relationship'], 'source_of_funds' => $declaration['source_of_funds'],
+                'purpose_and_explanation_of_the_transfer' => $declaration['purpose'], 'explanation' => $declaration['explanation'],
+            ]],
+            ...(! isset($account['revision']) ? [] : ['simulation_recipient' => array_intersect_key($account, array_flip([
+                'reference', 'revision', 'label',
+            ]))]),
+        ];
     }
 
     public function preparePayment(array $data, bool $whiteLabel): array

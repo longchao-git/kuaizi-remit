@@ -30,6 +30,20 @@ final class PlatformRoleController extends AbstractController
         return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());
     }
 
+    /** 创建后台登录账号，并在创建时分配业务角色。 */
+    public function create(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'email' => ['required', 'email:rfc', 'max:255'],
+            'password' => ['required', 'string', 'min:8', 'max:72', 'not_regex:/[\x00-\x1f\x7f]/'],
+            'role' => ['required', Rule::in(PlatformRoles::ASSIGNABLE)],
+        ]);
+        $result = $this->roles->create($request->user(), $input);
+
+        return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());
+    }
+
     public function audits(Request $request): JsonResponse
     {
         $input = $request->validate(['page' => ['sometimes', 'integer', 'between:1,1000000']]);

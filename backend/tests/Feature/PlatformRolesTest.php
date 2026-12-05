@@ -24,6 +24,40 @@ final class PlatformRolesTest extends TestCase
         $this->getJson('/api/admin/remittance/rules')->assertOk();
     }
 
+    public function test_only_configured_admin_can_create_staff_and_initial_role_is_audited(): void
+    {
+        $administrator = User::factory()->create(['is_platform_staff' => true]);
+        $existing = User::factory()->create();
+        $operator = User::factory()->create(['is_platform_staff' => true, 'platform_role' => 'operations']);
+        config(['remit.platform_admin_emails' => [$administrator->email, 'reserved@example.test']]);
+        $path = '/api/admin/remittance/staff';
+        $input = ['name' => '测试员工', 'email' => 'NEW-STAFF@example.test', 'role' => 'finance', 'password' => 'test-password'];
+        $this->withToken($operator->createToken('platform', [RemittancePermission::MANAGE_RULES])->plainTextToken)
+            ->postJson($path, $input)->assertForbidden();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($administrator->createToken('platform', [PlatformRoles::MANAGE_ACCESS])->plainTextToken);
+        $this->postJson($path, [...$input, 'role' => 'administrator'])->assertUnprocessable();
+        $this->postJson($path, [...$input, 'email' => 'reserved@example.test'])->assertConflict();
+        $this->postJson($path, [...$input, 'email' => $existing->email])->assertConflict();
+        $id = $this->postJson($path, $input)->assertOk()->assertJsonPath('data.role', 'finance')->json('data.id');
+        $this->postJson($path, $input)->assertConflict();
+        $this->getJson($path.'/role-audits')->assertOk()->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.list.0.target_name', '测试员工')->assertJsonPath('data.list.0.after_role', 'finance');
+        $this->assertDatabaseHas('users', ['id' => $id, 'email' => 'new-staff@example.test', 'is_platform_staff' => true, 'platform_role' => 'finance']);
+        $this->assertDatabaseHas('platform_role_audits', ['target_id' => $id, 'created_staff' => true]);
+        $this->assertDatabaseMissing('users', ['id' => $id, 'password' => $input['password']]);
+
+        $token = $this->postJson('/api/user/login', ['username' => 'new-staff@example.test', 'password' => $input['password']])
+            ->assertOk()->json('data.token');
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson($path)->assertForbidden();
+    }
+
+    public function test_staff_creation_requires_authentication(): void
+    {
+        $this->postJson('/api/admin/remittance/staff', [])->assertUnauthorized();
+    }
+
     public function test_configured_admin_can_assign_roles_and_old_privileges_are_revoked(): void
     {
         $administrator = User::factory()->create(['is_platform_staff' => true]);

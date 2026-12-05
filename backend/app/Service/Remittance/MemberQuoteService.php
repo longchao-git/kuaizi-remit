@@ -11,6 +11,7 @@ use App\Model\System\User;
 use App\Repository\Remittance\RemittanceCouponRepository;
 use App\Repository\Remittance\RemittanceOrderRepository;
 use App\Repository\Remittance\RemittanceQuoteRecordRepository;
+use App\Repository\Remittance\RemittanceRuleRepository;
 use App\Service\Remittance\Yaband\YabandException;
 use App\Service\Remittance\Yaband\YabandReferenceRateService;
 use Illuminate\Container\Attributes\Singleton;
@@ -28,6 +29,7 @@ final class MemberQuoteService
         private RemittanceQuoteRecordRepository $records,
         private YabandReferenceRateService $referenceRates,
         private RemittanceChannels $channels,
+        private RemittanceRuleRepository $costRules,
     ) {}
 
     /** 按所选渠道报价，并保存费用和实际锁汇状态。 */
@@ -131,7 +133,7 @@ final class MemberQuoteService
     }
 
     /** 使用试算时的客户费用与运营提供的点差收入和结算成本。 */
-    public function margin(string $reference, int $fxIncomeMinor, int $costMinor): Result
+    public function margin(string $reference, int $fxIncomeMinor, ?int $costMinor): Result
     {
         $record = $this->records->findByReference($reference);
         if ($record === null || $record->channel_scope === RemittanceChannels::TEST_SMS) {
@@ -139,6 +141,11 @@ final class MemberQuoteService
         }
 
         $quote = $record->snapshot;
+        $scenario = $costMinor === null ? $this->marginCosts($quote['payment_method']) : null;
+        if ($costMinor === null && $scenario === null) {
+            return Result::fail('请先保存该付款渠道的试算成本', 409);
+        }
+        $costMinor ??= $scenario['fixed_cost_minor'] + intdiv($quote['principal_minor'] * $scenario['cost_basis_points'] + 5000, 10000);
         $feeIncome = $quote['base_fee_minor'] - $quote['discount_minor'] + $quote['channel_fee_minor'];
         $gross = $feeIncome + $fxIncomeMinor - $costMinor;
 
@@ -149,6 +156,24 @@ final class MemberQuoteService
             'cost_minor' => $costMinor,
             'gross_margin_minor' => $gross,
             'gross_margin_percent_of_principal' => round($gross * 100 / $quote['principal_minor'], 2),
+            ...($scenario === null ? [] : [
+                'minimum_margin_minor' => $scenario['minimum_margin_minor'],
+                'below_minimum' => $gross < $scenario['minimum_margin_minor'],
+            ]),
         ]);
+    }
+
+    /** 渠道成本试算独立存储，报价规则与实际交易不会读取这些参数。 */
+    public function marginCosts(string $method): ?array
+    {
+        return $this->costRules->settings('margin-preview-'.$method);
+    }
+
+    /** 更新单个付款渠道，避免覆盖其他渠道。 */
+    public function saveMarginCosts(string $method, array $settings): array
+    {
+        $this->costRules->save('margin-preview-'.$method, $settings);
+
+        return $settings;
     }
 }

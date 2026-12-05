@@ -44,15 +44,32 @@ final class LocalRemittanceChannelTest extends TestCase
             'expiry_date' => now()->addYear()->toDateString(), 'birthday' => '1990-01-01', 'gender' => 'F',
             'address' => ['country' => 'ES', 'address_line1' => 'Fixture Street', 'city' => 'Test', 'post_code' => '00000'],
         ])->assertOk()->assertJsonPath('data.kyc_passed', true);
-        $account = $this->getJson('/app/remittance/payout-accounts?payout_method=wechat')->assertOk()->json('data.0.reference');
+        $account = (string) Str::uuid();
+        $recipientPath = '/app/remittance/simulated-recipients';
+        $recipient = ['name' => '模拟朋友', 'relationship' => '12', 'payout_method' => 'wechat', 'account_hint' => '0042'];
+        $this->getJson($recipientPath)->assertOk()->assertJsonCount(0, 'data');
+        $this->putJson($recipientPath.'/'.$account, [...$recipient, 'account_hint' => '0123456789'])->assertUnprocessable();
+        $created = $this->putJson($recipientPath.'/'.$account, $recipient)->assertOk()->assertJsonPath('data.relationship', '12')->json('data');
+        $this->putJson($recipientPath.'/'.$account, $recipient)->assertOk()->assertJsonPath('data.revision', $created['revision']);
+        $this->putJson($recipientPath.'/'.$account, [...$recipient, 'name' => '不能覆盖'])->assertConflict();
+        $this->getJson('/app/remittance/payout-accounts?payout_method=bank')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/app/remittance/payout-accounts?payout_method=wechat')->assertOk()
+            ->assertJsonPath('data.1.reference', $account)->assertJsonPath('data.1.revision', $created['revision'])
+            ->assertJsonMissingPath('data.1.account_hint');
         $quote = $this->postJson('/app/remittance/quotes', [
             'principal_minor' => 10000, 'payment_method' => 'applePay', 'payout_method' => 'wechat', 'coupon_id' => (int) $coupon,
         ])->assertOk()->assertJsonPath('data.can_submit', true)->assertJsonPath('data.discount_minor', 60)->json('data.record_no');
-        $reference = $this->postJson('/app/remittance/orders', [
+        $orderInput = [
             'quote_reference' => $quote, 'payout_account' => $account, 'declaration' => ['source_of_funds' => '01', 'purpose' => '01'],
-        ])->assertOk()->assertJsonPath('data.payment_url', null)->json('data.reference');
+        ];
+        $this->postJson('/app/remittance/orders', $orderInput)->assertServiceUnavailable();
+        $orderInput['simulation_recipient_revision'] = $created['revision'];
+        $reference = $this->postJson('/app/remittance/orders', $orderInput)->assertOk()->assertJsonPath('data.payment_url', null)->json('data.reference');
         $url = '/app/remittance/orders/'.$reference;
-        $this->getJson($url)->assertOk()->assertJsonPath('data.can_simulate', true);
+        $this->putJson($recipientPath.'/'.$account, [...$recipient, 'name' => '编辑后的朋友', 'revision' => $created['revision']])->assertOk();
+        $this->postJson('/app/remittance/orders', $orderInput)->assertOk()->assertJsonPath('data.reference', $reference);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.can_simulate', true)
+            ->assertJsonPath('data.simulation_recipient_label', '模拟朋友 · 朋友 · 0042');
         $task = $this->postJson($url.'/refresh', ['simulation_step' => 'materials'])
             ->assertOk()->assertJsonPath('data.outgoing_code', '06')->json('data.material_reference');
         $this->getJson('/app/notifications')->assertOk()->assertJsonFragment(['material_reference' => $task]);
@@ -67,9 +84,12 @@ final class LocalRemittanceChannelTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->withToken($other->createToken('member')->plainTextToken)
             ->postJson($url.'/refresh', ['simulation_step' => 'refunded'])->assertNotFound();
+        $this->getJson($recipientPath)->assertOk()->assertJsonCount(0, 'data');
+        $this->putJson($recipientPath.'/'.$account, $recipient)->assertNotFound();
         $this->app['auth']->forgetGuards();
         $this->withToken($token);
         config(['remit.local_full_app_testing' => false]);
+        $this->getJson($recipientPath)->assertForbidden();
         $this->postJson($url.'/refresh', ['simulation_step' => 'refunded'])->assertForbidden();
         $this->postJson('/app/coupons/claim', ['code' => 'TESTREMITWELCOME2026'])->assertConflict();
         config(['remit.local_full_app_testing' => true]);

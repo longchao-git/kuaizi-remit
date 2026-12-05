@@ -25,6 +25,7 @@ use App\Controller\Common\MemberPayoutAccountDraftController;
 use App\Controller\Common\MemberPushDeviceController;
 use App\Controller\Common\MemberQuoteController;
 use App\Controller\Common\MemberSessionController;
+use App\Controller\Common\MemberSimulatedRecipientController;
 use App\Controller\Common\RemittanceAnnouncementController;
 use App\Controller\Common\RemittanceCouponController;
 use App\Controller\Common\SupportMessageController;
@@ -98,6 +99,11 @@ Route::middleware('auth:sanctum')->prefix('admin/remittance')->group(function ()
     });
     Route::post('/margin-preview', RemittanceMarginController::class)
         ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RULES);
+    Route::get('/margin-preview/costs/{method}', [RemittanceMarginController::class, 'costs'])
+        ->whereIn('method', ['sepa', 'applePay', 'card'])->middleware(RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RULES);
+    Route::put('/margin-preview/costs/{method}', [RemittanceMarginController::class, 'saveCosts'])
+        ->whereIn('method', ['sepa', 'applePay', 'card'])
+        ->middleware([RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RULES, 'throttle:20,1,remit-preview-costs:']);
     Route::get('/members', [PlatformMemberController::class, 'index'])
         ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::VIEW_MEMBERS);
     Route::get('/status-reasons', StatusReasonController::class)
@@ -115,6 +121,7 @@ Route::middleware('auth:sanctum')->prefix('admin/remittance')->group(function ()
     Route::middleware(RequirePlatformPermission::class.':'.PlatformRoles::MANAGE_ACCESS)->group(function () {
         Route::get('/audit', PlatformAuditController::class);
         Route::get('/staff', [PlatformRoleController::class, 'staff']);
+        Route::post('/staff', [PlatformRoleController::class, 'create'])->middleware('throttle:15,1,remit-staff-create:');
         Route::put('/staff/{staff}/role', [PlatformRoleController::class, 'assign'])->where('staff', '[1-9][0-9]{0,17}');
         Route::get('/staff/role-audits', [PlatformRoleController::class, 'audits']);
     });
@@ -136,6 +143,9 @@ Route::middleware(['auth:sanctum', RequireMemberToken::class])->prefix('app')->g
     Route::get('/remittance/orders/summary', [MemberOrderController::class, 'summary']);
     Route::post('/remittance/orders', [MemberOrderController::class, 'checkout'])->middleware('throttle:10,1,remit-order-checkout:');
     Route::get('/remittance/payout-accounts', [MemberOrderController::class, 'accounts'])->middleware('throttle:30,1,remit-payout-accounts:');
+    Route::get('/remittance/simulated-recipients', [MemberSimulatedRecipientController::class, 'index']);
+    Route::put('/remittance/simulated-recipients/{reference}', [MemberSimulatedRecipientController::class, 'save'])
+        ->whereUuid('reference')->middleware('throttle:20,1,remit-simulated-recipient-save:');
     Route::get('/remittance/payout-account-drafts', [MemberPayoutAccountDraftController::class, 'index']);
     Route::put('/remittance/payout-account-drafts/{reference}', [MemberPayoutAccountDraftController::class, 'save'])
         ->whereUuid('reference')->middleware('throttle:20,1,remit-payout-draft-save:');

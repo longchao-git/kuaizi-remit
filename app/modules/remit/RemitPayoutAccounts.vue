@@ -1,7 +1,8 @@
 <template>
   <RemitRefreshScroll class="verified-accounts-page" :refresh="load">
     <view class="body verified-accounts-content">
-      <text class="payout-note">仅支持实名认证用户本人的微信支付或中国银行卡。</text>
+      <text class="payout-note">{{ simulated ? '测试模式 · 请使用模拟姓名和账号尾号' : '仅支持实名认证用户本人的微信支付或中国银行卡。' }}</text>
+      <RemitSimulatedRecipients v-if="simulated" ref="recipients" :preferred-method="preferredMethod" @expired="emit('expired')" />
       <view v-for="group in groups" :key="group.method" class="payout-group">
         <text class="payout-group-title">{{ group.title }}</text>
         <text v-if="group.error" class="description" role="alert">{{ group.error }}</text>
@@ -13,7 +14,7 @@
             </view>
             <view class="payout-account-label">
               <text class="block">{{ account.label }}</text>
-              <text class="description">本人已核验账户</text>
+              <text class="description">{{ account.relationship === '01' ? '模拟本人账户' : '本人已核验账户' }}</text>
             </view>
           </view>
           <text v-if="!group.accounts.length" class="description">暂无已核验账户</text>
@@ -36,6 +37,7 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import { UnauthorizedError } from '@/request/http';
 import { getErrorMessage } from '@/shared/utils/error';
 import RemitRefreshScroll from './RemitRefreshScroll.vue';
+import RemitSimulatedRecipients from './RemitSimulatedRecipients.vue';
 import { listPayoutAccounts, type PayoutAccount } from './payoutAccounts';
 import { useRemitLoading } from './useRemitLoading';
 
@@ -47,7 +49,8 @@ interface AccountGroup {
 }
 
 const emit = defineEmits<{ expired: [] }>();
-const props = defineProps<{ pageVisible: boolean }>();
+const props = defineProps<{ pageVisible: boolean; simulated?: boolean; preferredMethod: 'bank' | 'wechat' }>();
+const recipients = ref<InstanceType<typeof RemitSimulatedRecipients>>();
 const groups = ref<AccountGroup[]>([
   { method: 'wechat', title: '我的微信支付' },
   { method: 'bank', title: '我的国内银行卡' },
@@ -60,7 +63,10 @@ useRemitLoading(() => loading.value && props.pageVisible);
 async function load() {
   if (!active || loading.value) return;
   loading.value = true;
-  const results = await Promise.allSettled(groups.value.map(group => listPayoutAccounts(group.method)));
+  const [results] = await Promise.all([
+    Promise.allSettled(groups.value.map(group => listPayoutAccounts(group.method))),
+    recipients.value?.load(),
+  ]);
   if (!active) return;
   loading.value = false;
   if (results.some(result => result.status === 'rejected' && result.reason instanceof UnauthorizedError)) {
@@ -69,11 +75,12 @@ async function load() {
   }
   results.forEach((result, index) => {
     const group = groups.value[index];
-    group.accounts = result.status === 'fulfilled' ? result.value : undefined;
+    group.accounts = result.status === 'fulfilled' ? result.value.filter(account => !account.revision) : undefined;
     group.error = result.status === 'rejected' ? getErrorMessage(result.reason, '暂无法读取本人到账账户') : undefined;
   });
 }
 
+defineExpose({ back: () => recipients.value?.back() ?? false });
 onMounted(load);
 onUnmounted(() => { active = false; });
 </script>

@@ -132,6 +132,8 @@
             <el-descriptions-item label="报价汇率">
               {{ typeof detail.quote?.rate_ten_thousandths === 'number' ? (detail.quote.rate_ten_thousandths / 10000).toFixed(4) : '—' }}
             </el-descriptions-item>
+            <el-descriptions-item v-if="detail.provider_rates?.buy_exchange_rate" label="雅本买入汇率">{{ detail.provider_rates.buy_exchange_rate }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.provider_rates?.payee_exchange_rate" label="雅本返回的收款汇率">{{ detail.provider_rates.payee_exchange_rate }}</el-descriptions-item>
             <el-descriptions-item label="手续费">{{ amount(serviceFee(detail.quote), currency) }}</el-descriptions-item>
             <el-descriptions-item label="付款通道费">{{ amount(detail.quote?.channel_fee_minor, currency) }}</el-descriptions-item>
             <el-descriptions-item label="合计支付">{{ amount(detail.quote?.total_payable_minor, currency) }}</el-descriptions-item>
@@ -160,6 +162,7 @@ interface Order {
   outgoing_code: string
   refund_code: string
   provider_checked_at: string | null
+  provider_rates?: { buy_exchange_rate?: string; payee_exchange_rate?: string }
   created_at: string
   trade_id?: string | null
   payment_method: string | null

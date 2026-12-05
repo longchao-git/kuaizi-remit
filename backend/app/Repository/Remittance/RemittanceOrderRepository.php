@@ -92,7 +92,7 @@ final class RemittanceOrderRepository extends AbstractRepository
             ->first();
     }
 
-    public function reserve(int $member, string $quote, array $snapshot, bool $whiteLabel, string $hash, ?array $declaration = null, ?string $scope = null): RemittanceOrder
+    public function reserve(int $member, string $quote, array $snapshot, bool $whiteLabel, string $hash, ?array $declaration = null, ?string $scope = null, ?array $recipient = null): RemittanceOrder
     {
         $order = $this->query()->createOrFirst(['quote_reference' => $quote], [
             'reference' => (string) Str::uuid(), 'member_id' => $member, 'white_label' => $whiteLabel, 'quote_snapshot' => $snapshot,
@@ -102,6 +102,9 @@ final class RemittanceOrderRepository extends AbstractRepository
         ]);
         if ($order->wasRecentlyCreated) {
             $order->forceFill(['declaration' => $declaration])->saveOrFail();
+            if ($recipient !== null) {
+                $order->forceFill(['simulation_recipient' => $recipient])->saveOrFail();
+            }
         }
 
         return $order;
@@ -224,13 +227,14 @@ final class RemittanceOrderRepository extends AbstractRepository
         $order->forceFill(['provider_trade_id' => $trade, 'payment_url' => $url])->saveOrFail();
     }
 
-    public function saveProviderState(RemittanceOrder $order, string $income, string $outgoing, string $refund): void
+    public function saveProviderState(RemittanceOrder $order, string $income, string $outgoing, string $refund, array $rates = []): void
     {
         $order->forceFill([
             'income_code' => $income,
             'outgoing_code' => $outgoing,
             'refund_code' => $refund,
             'provider_checked_at' => now(),
+            ...($rates === [] ? [] : ['provider_rates' => array_replace($rates, $order->provider_rates ?? [])]),
         ])->saveOrFail();
     }
 }

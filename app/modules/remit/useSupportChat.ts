@@ -2,6 +2,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import request, { UnauthorizedError } from '@/request/http';
 import { BASE_URL } from '@/config/api';
 import { sessionService } from '@/shared/session/application/SessionService';
+import { makeRequestId } from '@/shared/utils/requestId';
 
 export type SupportMessage = {
   id: number;
@@ -16,13 +17,6 @@ type ReadStatus = { unread_count: number };
 const path = 'app/support/messages';
 const socketUrl = import.meta.env.VITE_REVERB_URL;
 const socketKey = import.meta.env.VITE_REVERB_APP_KEY;
-
-export function makeMessageId(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
-    const value = Math.floor(Math.random() * 16);
-    return (character === 'x' ? value : (value & 3) | 8).toString(16);
-  });
-}
 
 export function useSupportChat(
   active: () => boolean,
@@ -93,7 +87,7 @@ export function useSupportChat(
   async function send(body: string) {
     const token = sessionService.getToken();
     if (!token || sending.value) return false;
-    if (!pending || pending.body !== body) pending = { id: makeMessageId(), body };
+    if (!pending || pending.body !== body) pending = { id: makeRequestId(), body };
     const draft = pending;
     sending.value = true;
     try {

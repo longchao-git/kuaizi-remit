@@ -180,5 +180,18 @@ class MemberQuoteTest extends TestCase
             ->assertJsonPath('data.gross_margin_percent_of_principal', -0.4);
         $this->postJson($margin, [...$input, 'cost_minor' => -1])->assertUnprocessable();
         $this->postJson($margin, [...$input, 'record_no' => 'f39b3e30-2f31-43d7-96cf-2bf4664b20ed'])->assertNotFound();
+
+        $channel = $margin.'/costs/'.self::INPUT['payment_method'];
+        $scenario = ['fixed_cost_minor' => 600, 'cost_basis_points' => 100, 'minimum_margin_minor' => -400];
+        $estimate = ['record_no' => $first['record_no'], 'fx_income_minor' => -200, 'use_channel_cost' => true];
+        $this->getJson($channel)->assertOk()->assertJsonPath('data.settings', null);
+        $this->postJson($margin, $estimate)->assertConflict();
+        $this->putJson($channel, $scenario)->assertOk();
+        $this->getJson($channel)->assertOk()->assertJsonPath('data.settings', $scenario);
+        $this->getJson($margin.'/costs/sepa')->assertOk()->assertJsonPath('data.settings', null);
+        $this->postJson($margin, [...$estimate, 'cost_minor' => 1])->assertUnprocessable();
+        $this->postJson($margin, $estimate)->assertOk()->assertJsonPath('data.cost_minor', 1600)
+            ->assertJsonPath('data.gross_margin_minor', -401)->assertJsonPath('data.below_minimum', true);
+        $this->postJson($margin, [...$estimate, 'fx_income_minor' => -199])->assertOk()->assertJsonPath('data.below_minimum', false);
     }
 }

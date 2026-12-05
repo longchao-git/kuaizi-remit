@@ -14,6 +14,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $quote_reference
  * @property array|null $quote_snapshot
  * @property array|null $declaration
+ * @property array|null $simulation_recipient
+ * @property array|null $provider_rates
  * @property string|null $payment_request_id
  * @property string|null $payment_request_hash
  * @property string|null $payment_url
@@ -42,6 +44,8 @@ final class RemittanceOrder extends Model
             'quote_snapshot' => 'array',
             'payment_url' => 'encrypted',
             'declaration' => 'encrypted:array',
+            'simulation_recipient' => 'encrypted:array',
+            'provider_rates' => 'array',
         ];
     }
 }

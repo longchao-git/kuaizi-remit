@@ -22,6 +22,21 @@ final class YabandWhiteLabelPaymentRequestTest extends TestCase
         $this->assertSame('100.00', $result['amount']);
     }
 
+    public function test_locked_quote_populates_payout_fields_without_changing_an_existing_signed_json_string(): void
+    {
+        $builder = new YabandWhiteLabelPaymentRequest;
+        $quote = ['payout_minor' => 80540, 'rate_ten_thousandths' => 80540];
+        $input = InstitutionPaymentFixture::fields();
+        $encoded = ' '.json_encode($input['payee'], JSON_THROW_ON_ERROR).' ';
+        $this->assertSame($encoded, $builder->prepareQuotedFields([...$input, 'payee' => $encoded], $quote)['payee']);
+
+        unset($input['payee']['currency'], $input['payee']['amount'], $input['payee']['exchange_rate']);
+        $payee = json_decode($builder->prepareQuotedFields($input, $quote)['payee'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('CNY', $payee['currency']);
+        $this->assertSame('805.40', $payee['amount']);
+        $this->assertSame('8.0540', $payee['exchange_rate']);
+    }
+
     #[DataProvider('unsupportedShapes')]
     public function test_legacy_example_conflicts_and_missing_required_fields_are_not_silently_mapped(array $changes): void
     {

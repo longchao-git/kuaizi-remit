@@ -52,8 +52,12 @@ final class MemberOrderController extends AbstractController
     {
         $input = $request->validate([
             'quote_reference' => ['required', 'uuid'], 'payout_account' => ['required', 'uuid'], 'declaration' => ['sometimes', 'array'],
+            'simulation_recipient_revision' => ['sometimes', 'uuid'],
         ]);
-        $result = $checkout->submit($request->user(), $input['quote_reference'], strtolower($input['payout_account']), $request->ip() ?? '', $input['declaration'] ?? null);
+        $result = $checkout->submit(
+            $request->user(), $input['quote_reference'], strtolower($input['payout_account']), $request->ip() ?? '',
+            $input['declaration'] ?? null, $input['simulation_recipient_revision'] ?? null,
+        );
 
         return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());
     }

@@ -146,6 +146,10 @@
           <view v-if="paymentLabel(detail) || payoutLabel(detail)" class="card order-breakdown">
             <view v-if="paymentLabel(detail)" class="line"><text>付款方式</text><text>{{ paymentLabel(detail) }}</text></view>
             <view v-if="payoutLabel(detail)" class="line"><text>到账方式</text><text>{{ payoutLabel(detail) }}</text></view>
+            <view v-if="detail.simulation_recipient_label" class="line"><text>模拟收款人</text><text>{{ detail.simulation_recipient_label }}</text></view>
+            <view v-if="detail.provider_rates?.payee_exchange_rate" class="line">
+              <text>渠道返回的收款汇率</text><text>1 EUR = {{ detail.provider_rates.payee_exchange_rate }} CNY</text>
+            </view>
           </view>
           <view v-if="!readOnly && detail.material_reference" class="order-actions">
             <button class="primary" :disabled="busy" @tap="$emit('material', detail.material_reference)">补充资料</button>
@@ -244,6 +248,8 @@ interface Order {
   payment_url?: string | null;
   payment_method?: string | null;
   payout_method?: string | null;
+  simulation_recipient_label?: string;
+  provider_rates?: { payee_exchange_rate?: string };
   material_reference?: string | null;
   can_refresh?: boolean;
   income_code?: string;

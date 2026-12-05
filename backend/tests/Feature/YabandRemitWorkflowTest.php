@@ -178,7 +178,8 @@ final class YabandRemitWorkflowTest extends TestCase
             'member_id' => $member->id, 'issue_fingerprint' => 'first-coupon', 'title' => '首单免手续费',
             'discount_bps' => 10000, 'expires_at' => now()->addDay(),
         ]);
-        $base = ['rule_revision_id' => null, 'principal_minor' => 10000, 'payout_minor' => 80540, 'expires_at' => now()->addMinutes(10)->timestamp];
+        $base = ['rule_revision_id' => null, 'principal_minor' => 10000, 'payout_minor' => 80540, 'rate_ten_thousandths' => 80540,
+            'expires_at' => now()->addMinutes(10)->timestamp];
         $estimate = $quotes->record($member->id, $base + ['mode' => 'local_estimate', 'can_submit' => false]);
         $locked = $quotes->record($member->id, $base + ['mode' => 'locked', 'can_submit' => true, 'coupon_id' => $firstCoupon->id]);
         $anotherQuote = $quotes->record($member->id, $base + ['mode' => 'locked', 'can_submit' => true]);

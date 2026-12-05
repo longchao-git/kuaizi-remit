@@ -128,11 +128,16 @@
         <button class="primary" @tap="saveDeclaration">{{ declarationEditor.quote ? '保存并继续' : '保存汇款信息' }}</button>
       </view>
     </view>
+    <RemitPayoutAccounts v-else-if="payoutAccountsOpen" ref="payoutAccountsView" :page-visible="props.pageVisible"
+      :simulated="member?.simulation_mode" :preferred-method="payoutMethod" @expired="expire" />
     <view v-else-if="payoutSelection" class="payout-selection payout-account-picker session-content">
       <view class="payout-selection-content">
-        <text class="payout-selection-note">仅支持实名认证用户本人的到账账户，付款前将核验账户信息。</text>
-        <text class="payout-section-title">{{ payoutMethod === 'wechat' ? '我的微信收款账户' : '我的银行卡' }}</text>
-        <view v-if="payoutSelection.accounts.length" class="payout-selection-options" role="group" aria-label="本人到账账户">
+        <text class="payout-selection-note">{{ member?.simulation_mode ? '测试模式 · 不会扣款' : '仅支持实名认证用户本人的到账账户，付款前将核验账户信息。' }}</text>
+        <view class="line">
+          <text class="payout-section-title">{{ member?.simulation_mode ? '选择收款人' : (payoutMethod === 'wechat' ? '我的微信收款账户' : '我的银行卡') }}</text>
+          <button v-if="member?.simulation_mode" class="text-button recipient-manage" :disabled="busy" @tap="payoutAccountsOpen = true">管理收款人</button>
+        </view>
+        <view v-if="payoutSelection.accounts.length" class="payout-selection-options" role="group" aria-label="到账账户">
           <button
             v-for="account in payoutSelection.accounts"
             :key="account.reference"
@@ -147,7 +152,9 @@
             </view>
             <view class="payout-selection-label">
               <text class="block">{{ account.label }}</text>
-              <text class="selection-detail" :class="{ 'payout-verified': payoutSelection.selected === account.reference }">本人已核验账户</text>
+              <text class="selection-detail" :class="{ 'payout-verified': payoutSelection.selected === account.reference }">
+                {{ account.revision ? '模拟收款人' : account.relationship === '01' ? '模拟本人账户' : '本人已核验账户' }}
+              </text>
             </view>
             <view class="payout-selection-mark" aria-hidden="true" />
           </button>
@@ -165,12 +172,12 @@
         <button class="primary" :disabled="!payoutSelection.selected || busy" @tap="confirmSelectedPayout">使用此到账方式</button>
       </view>
     </view>
-    <RemitPayoutAccounts v-else-if="payoutAccountsOpen" :page-visible="props.pageVisible" @expired="expire" />
     <RemitOrderConfirmation
       v-else-if="confirmation"
       class="session-content"
       :quote="confirmation.quote"
       :account-label="confirmation.account.label"
+      :simulated-recipient="Boolean(confirmation.account.revision)"
       :declaration="confirmation.declaration"
       :busy="busy"
       :error="error"
@@ -521,6 +528,7 @@ const couponsOpen = ref(false);
 const ordersOpen = ref(false);
 const profileOpen = ref(false);
 const payoutAccountsOpen = ref(false);
+const payoutAccountsView = ref<InstanceType<typeof RemitPayoutAccounts>>();
 const accountSummary = ref<MemberRemittanceSummary>();
 const accountSummaryLoading = ref(false);
 const settingsOpen = ref(false);
@@ -691,6 +699,10 @@ function back() {
     paymentEditor.value = undefined;
     declarationEditor.value = undefined;
     error.value = '';
+  } else if (payoutAccountsOpen.value) {
+    if (payoutAccountsView.value?.back()) return;
+    payoutAccountsOpen.value = false;
+    if (payoutSelection.value) void confirmOrder(payoutSelection.value.quote);
   } else if (payoutSelection.value) {
     payoutSelection.value = undefined;
     error.value = '';
@@ -737,8 +749,6 @@ function back() {
   } else if (settingsOpen.value) {
     settingsOpen.value = false;
     error.value = '';
-  } else if (payoutAccountsOpen.value) {
-    payoutAccountsOpen.value = false;
   } else if (profileOpen.value) {
     profileOpen.value = false;
   } else if (!member.value && !busy.value) {
@@ -1167,7 +1177,7 @@ function confirmOrder(locked: QuoteEstimate) {
     if (locked.expires_at * 1000 <= Date.now()) {
       throw new Error('锁汇已过期，请重新报价');
     }
-    const current = confirmation.value?.account.reference;
+    const current = payoutSelection.value?.selected || confirmation.value?.account.reference;
     payoutSelection.value = {
       quote: locked,
       accounts,
@@ -1214,6 +1224,7 @@ function submitOrder() {
     try {
       const order = await request.post<{ reference: string; payment_url?: string | null }>('app/remittance/orders', {
         quote_reference: locked.record_no, payout_account: selected.account.reference, declaration: selected.declaration,
+        ...(selected.account.revision ? { simulation_recipient_revision: selected.account.revision } : {}),
       }, { handleUnauthorized: false });
       confirmation.value = undefined;
       returnOrder.value = order.reference;
@@ -1365,6 +1376,7 @@ onMounted(() => {
 .payment-editor .footer,
 .declaration-editor .footer { padding-inline: 32rpx; }
 .payment-editor .payout-selection-options { margin-top: 0; gap: 16rpx; }
+.recipient-manage { margin: 0; font-size: 26rpx; }
 .declaration-editor .payout-selection-options { margin-top: 18rpx; gap: 16rpx; }
 .payment-editor .payout-selection-option { min-height: 129rpx; }
 .payment-editor .payout-selection-label,

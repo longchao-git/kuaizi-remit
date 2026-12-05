@@ -33,18 +33,21 @@ final class MemberCheckoutService
         private MemberClosureRepository $closures,
         private DatabaseManager $database,
         private MemberKycService $kyc,
+        private YabandWhiteLabelPaymentRequest $whiteLabelPayment,
     ) {}
 
     /** 查询结算适配器提供的本人账户，用于下单确认时选择。 */
     public function accounts(User $member, string $payoutMethod): Result
     {
         try {
-            $terms = $this->channels->checkoutTerms($this->channels->memberScope($member));
+            $scope = $this->channels->memberScope($member);
+            $terms = $this->channels->checkoutTerms($scope);
             if ($terms === null) {
                 return Result::fail('本人收款账户核验尚未开通', 503);
             }
             $rows = $terms->accounts($member, $payoutMethod);
-            $safe = array_map(static fn (array $row): array => ['reference' => $row['reference'], 'label' => $row['label']], $rows);
+            $fields = RemittanceChannels::isSimulated($scope) ? ['reference', 'label', 'relationship', 'revision'] : ['reference', 'label'];
+            $safe = array_map(static fn (array $row): array => array_intersect_key($row, array_flip($fields)), $rows);
 
             return Result::success($safe);
         } catch (YabandException) {
@@ -53,8 +56,9 @@ final class MemberCheckoutService
     }
 
     /** 每份已锁定报价只产生一个订单，重试沿用原商户订单号和支付请求编号。 */
-    public function submit(User $member, string $quoteReference, string $account, string $ip, ?array $declaration = null): Result
-    {
+    public function submit(
+        User $member, string $quoteReference, string $account, string $ip, ?array $declaration = null, ?string $recipientRevision = null,
+    ): Result {
         $quoteReference = strtolower($quoteReference);
         $quote = $this->quotes->findByReference($quoteReference);
         if ($quote === null || (int) $quote->member_id !== (int) $member->id) {
@@ -68,6 +72,10 @@ final class MemberCheckoutService
             $scope = $this->channels->storedScope($quote->channel_scope);
             if ($scope !== $this->channels->memberScope($member)) {
                 return Result::fail('报价所属渠道已切换，请重新报价', 409);
+            }
+            $simulated = RemittanceChannels::isSimulated($scope);
+            if (! $simulated && $recipientRevision !== null) {
+                return Result::fail('模拟收款人不能用于正式下单', 422);
             }
             $terms = $this->channels->checkoutTerms($scope);
             if ($terms === null) {
@@ -90,6 +98,15 @@ final class MemberCheckoutService
             $declaration = RemittanceDeclaration::validate($declaration ?? $order?->declaration ?? $quote->declaration ?? []);
             if ($order?->declaration !== null && $order->declaration !== $declaration) {
                 return Result::fail('用途声明与原订单不一致，请先查询原订单', 409);
+            }
+            $previousRecipient = $simulated ? $order?->simulation_recipient : null;
+            if ($previousRecipient !== null) {
+                if ($previousRecipient['reference'] !== $account || $previousRecipient['revision'] !== $recipientRevision) {
+                    return Result::fail('收款人与原订单不一致，请先查询原订单', 409);
+                }
+                if ($order->provider_trade_id !== null) {
+                    return $this->success($order);
+                }
             }
             if ($this->quoteExpired($snapshot)) {
                 return $order?->provider_trade_id !== null
@@ -114,7 +131,10 @@ final class MemberCheckoutService
             if ($this->quoteExpired($snapshot)) {
                 return Result::fail('锁汇已过期，请重新报价', 409);
             }
-            $prepared = $terms->prepare($member, [...$snapshot, 'declaration' => $declaration], $account, $ip);
+            $prepared = $terms->prepare($member, [
+                ...$snapshot, 'declaration' => $declaration,
+                ...($simulated ? ['simulation_recipient_revision' => $recipientRevision] : []),
+            ], $account, $ip);
             if ($this->quoteExpired($snapshot)) {
                 return Result::fail('锁汇已过期，请重新报价', 409);
             }
@@ -125,9 +145,11 @@ final class MemberCheckoutService
             unset($fields['order_id'], $fields['request_id'], $fields['type'], $fields['pay_method']);
             $fields['amount'] = $this->decimal($snapshot['principal_minor']);
             // 协议错误必须在订单及优惠券预留之前拒绝，不能让错误参数占用结算资源。
-            $fields = $channel->preparePayment($fields, $prepared['white_label']);
+            $fields = ! $simulated && $prepared['white_label']
+                ? $this->whiteLabelPayment->prepareQuotedFields($fields, $snapshot)
+                : $channel->preparePayment($fields, $prepared['white_label']);
             $payee = is_string($fields['payee'] ?? null) ? json_decode($fields['payee'], true, 16, JSON_THROW_ON_ERROR) : ($fields['payee'] ?? []);
-            if (($payee['relationship'] ?? null) !== '01') {
+            if (! $simulated && ($payee['relationship'] ?? null) !== '01') {
                 throw new YabandException('本项目只支持本人收款账户。');
             }
             if (($payee['source_of_funds'] ?? null) !== $declaration['source_of_funds']
@@ -136,7 +158,8 @@ final class MemberCheckoutService
                 throw new YabandException('支付适配器的用途声明与用户确认内容不一致。');
             }
             $hash = hash_hmac('sha256', json_encode([$account, $prepared['white_label'], $fields], JSON_THROW_ON_ERROR), (string) config('app.key'));
-            $order ??= $this->reserve((int) $member->id, $quoteReference, $snapshot, $prepared['white_label'], $hash, $declaration, $scope);
+            $recipient = $simulated ? ($prepared['simulation_recipient'] ?? null) : null;
+            $order ??= $this->reserve((int) $member->id, $quoteReference, $snapshot, $prepared['white_label'], $hash, $declaration, $scope, $recipient);
             if ($order instanceof Result) {
                 return $order;
             }
@@ -208,9 +231,9 @@ final class MemberCheckoutService
     }
 
     /** 在会员事务锁内保留订单和优惠券，禁止注销通过后新建汇款。 */
-    private function reserve(int $member, string $quote, array $snapshot, bool $whiteLabel, string $hash, array $declaration, string $scope): RemittanceOrder|Result
+    private function reserve(int $member, string $quote, array $snapshot, bool $whiteLabel, string $hash, array $declaration, string $scope, ?array $recipient): RemittanceOrder|Result
     {
-        return $this->database->transaction(function () use ($member, $quote, $snapshot, $whiteLabel, $hash, $declaration, $scope): RemittanceOrder|Result {
+        return $this->database->transaction(function () use ($member, $quote, $snapshot, $whiteLabel, $hash, $declaration, $scope, $recipient): RemittanceOrder|Result {
             $this->coupons->lockMember($member);
             $existing = $this->orders->getForQuote($member, $quote);
             if ($existing !== null) {
@@ -236,7 +259,7 @@ final class MemberCheckoutService
                 return Result::fail('优惠报价缺少关联券，请重新报价', 409);
             }
 
-            $order = $this->orders->reserve($member, $quote, $snapshot, $whiteLabel, $hash, $declaration, $scope);
+            $order = $this->orders->reserve($member, $quote, $snapshot, $whiteLabel, $hash, $declaration, $scope, $recipient);
             if ($couponId !== null && ! $this->coupons->hold($couponId, $member, $order->reference)) {
                 throw new RuntimeException('无法锁定订单优惠券。');
             }

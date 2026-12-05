@@ -9,6 +9,7 @@ use App\Permission\PlatformRoles;
 use App\Repository\System\UserRepository;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\UniqueConstraintViolationException;
 
 /** 平台员工分工和角色变更审计。 */
 #[Singleton]
@@ -29,6 +30,31 @@ final class PlatformRoleService
         ], $rows->items());
 
         return Result::success(PaginationPayload::from($items, $rows->total(), $page, $rows->perPage())->toArray());
+    }
+
+    /** 员工创建、分配角色与审计记录使用同一事务。 */
+    public function create(User $operator, array $input): Result
+    {
+        $email = strtolower($input['email']);
+        if (in_array($email, config('remit.platform_admin_emails', []), true)) {
+            return Result::fail('管理员邮箱由部署配置管理', 409);
+        }
+        if (strlen($input['password']) > 72) {
+            return Result::fail('密码不能超过 72 字节', 422);
+        }
+        try {
+            return $this->database->transaction(function () use ($operator, $input, $email): Result {
+                if ($this->users->findByEmail($email) !== null) {
+                    return Result::fail('该邮箱已被使用', 409);
+                }
+                $staff = $this->users->createPlatformStaff($email, $input['name'], $input['password'], $input['role']);
+                $this->users->recordRoleChange($operator, $staff, null, $input['role'], createdStaff: true);
+
+                return Result::success(['id' => (string) $staff->id, 'role' => $input['role']]);
+            }, attempts: 3);
+        } catch (UniqueConstraintViolationException) {
+            return Result::fail('该邮箱已被使用', 409);
+        }
     }
 
     /** 更新可分配角色并撤销旧会话，防止员工继续使用原权限。 */

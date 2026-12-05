@@ -23,7 +23,7 @@
         </view>
         <view class="confirmation-row-content">
           <text class="confirmation-account">到账：{{ accountLabel }}</text>
-          <text class="confirmation-caption">本人已核验账户</text>
+          <text class="confirmation-caption">{{ accountStatus }}</text>
         </view>
         <button class="inline-action accent" :disabled="busy || expired" @tap="$emit('account')">更换</button>
       </view>
@@ -84,6 +84,7 @@ const props = defineProps<{
     simulated?: boolean;
   };
   accountLabel: string;
+  simulatedRecipient?: boolean;
   declaration: RemittanceDeclaration;
   busy: boolean;
   error: string;
@@ -93,6 +94,10 @@ const emit = defineEmits<{ confirm: []; account: []; payment: [] }>();
 const payments = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '借记卡 / 信用卡' };
 const clock = ref(Date.now());
 const expired = computed(() => !props.quote.expires_at || clock.value >= props.quote.expires_at * 1000);
+const accountStatus = computed(() => {
+  if (!props.quote.simulated) return '本人已核验账户';
+  return props.simulatedRecipient ? '模拟收款人' : '模拟本人账户';
+});
 const submitLabel = computed(() => {
   if (props.busy) return '提交中…';
   return props.quote.simulated ? '创建模拟订单' : '确认并继续';

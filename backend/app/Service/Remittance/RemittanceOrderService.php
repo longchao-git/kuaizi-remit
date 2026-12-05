@@ -203,7 +203,9 @@ final class RemittanceOrderService
             if ($this->contradictsVerifiedState($order, $income, $outgoing, $refund)) {
                 return Result::fail('查询结果与已确认的资金进度冲突，需人工核对', 409);
             }
-            $this->saveState($order, $income, $outgoing, $refund, $step === 'materials');
+            $rates = $order->white_label && ! RemittanceChannels::isSimulated($scope) && $income === '00' && $outgoing === '05' && $refund === '00'
+                ? $this->whiteLabelRates($transaction) : [];
+            $this->saveState($order, $income, $outgoing, $refund, $step === 'materials', $rates);
 
             return Result::success($this->format($order, true));
         } catch (YabandException $error) {
@@ -213,6 +215,20 @@ final class RemittanceOrderService
         } finally {
             $lock->release();
         }
+    }
+
+    /** 保留已核对成功交易中有明确定义的汇率，缺失或无效值不推算。 */
+    private function whiteLabelRates(array $transaction): array
+    {
+        $payee = $transaction['payee'] ?? null;
+        $rates = [
+            'buy_exchange_rate' => $transaction['buy_exchange_rate'] ?? null,
+            'payee_exchange_rate' => is_array($payee) && ($payee['currency'] ?? null) === 'CNY' ? ($payee['exchange_rate'] ?? null) : null,
+        ];
+
+        return array_filter($rates, static fn (mixed $rate): bool => is_string($rate)
+            && preg_match('/\A(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,18})?\z/', $rate)
+            && trim($rate, '0.') !== '');
     }
 
     /** 核对实际上游返回的订单金额及币种，兼容未携带这些字段的历史响应。 */
@@ -244,7 +260,7 @@ final class RemittanceOrderService
     }
 
     /** 同一事务同步订单及券，仅对核实后的关键状态变化发送一次消息。 */
-    private function saveState(RemittanceOrder $order, string $income, string $outgoing, string $refund, bool $simulateMaterials = false): void
+    private function saveState(RemittanceOrder $order, string $income, string $outgoing, string $refund, bool $simulateMaterials = false, array $rates = []): void
     {
         $title = match (true) {
             $refund === '04' && $order->refund_code !== '04' => '汇款订单已退款',
@@ -252,9 +268,9 @@ final class RemittanceOrderService
             $income === '00' && $order->income_code !== '00' && $refund === '00' => '已确认收到汇款付款',
             default => null,
         };
-        $this->database->transaction(function () use ($order, $income, $outgoing, $refund, $title, $simulateMaterials): void {
+        $this->database->transaction(function () use ($order, $income, $outgoing, $refund, $title, $simulateMaterials, $rates): void {
             $this->coupons->lockMember((int) $order->member_id);
-            $this->orders->saveProviderState($order, $income, $outgoing, $refund);
+            $this->orders->saveProviderState($order, $income, $outgoing, $refund, $rates);
             $this->coupons->syncOrder($order->reference, $income, $refund);
             if ($simulateMaterials) {
                 $task = $this->materials->register('simulation-'.$order->reference, [
@@ -306,6 +322,18 @@ final class RemittanceOrderService
         $interactiveSimulation = $this->channels->usesInteractiveSimulation($order->channel_scope);
         if ($paymentDetails && ($order->channel_scope === RemittanceChannels::TEST_SMS || $interactiveSimulation)) {
             $result['can_simulate'] = $interactiveSimulation;
+        }
+        if ($simulated && $paymentDetails && ! $staff && $order->simulation_recipient !== null) {
+            $result['simulation_recipient_label'] = $order->simulation_recipient['label'];
+        }
+        if ($staff || $paymentDetails) {
+            $rates = $order->provider_rates ?? [];
+            if (! $staff) {
+                unset($rates['buy_exchange_rate']);
+            }
+            if ($rates !== []) {
+                $result['provider_rates'] = $rates;
+            }
         }
         if ($order->quote_snapshot !== null) {
             $result['quote'] = array_intersect_key($order->quote_snapshot, array_flip([

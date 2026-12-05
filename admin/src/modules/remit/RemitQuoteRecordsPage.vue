@@ -1,6 +1,10 @@
 <template>
   <section class="records-page">
-    <h1>报价记录</h1>
+    <div class="records-heading">
+      <h1>报价记录</h1>
+      <el-button @click="costSettingsOpen = true">渠道试算成本</el-button>
+    </div>
+    <RemitMarginCostsDialog v-if="costSettingsOpen" @close="costSettingsOpen = false" />
     <el-form inline class="filters" @submit.prevent="search">
       <el-form-item label="试算编号"><el-input v-model.trim="reference" maxlength="36" clearable /></el-form-item>
       <el-form-item label="会员编号"><el-input v-model.trim="member" maxlength="18" clearable /></el-form-item>
@@ -46,16 +50,24 @@
         <el-form-item label="点差收入（EUR）">
           <el-input-number v-model="fxIncome" :min="-999999999" :max="999999999" :step="0.01" :precision="2" :disabled="calculating" />
         </el-form-item>
-        <el-form-item label="渠道及结算成本（EUR）">
+        <el-form-item>
+          <el-checkbox v-model="useChannelCost" :disabled="calculating">使用报价付款渠道的试算成本</el-checkbox>
+        </el-form-item>
+        <el-form-item v-if="!useChannelCost" label="渠道及结算成本（EUR）">
           <el-input-number v-model="cost" :min="0" :max="999999999" :step="0.01" :precision="2" :disabled="calculating" />
         </el-form-item>
-        <el-button type="primary" native-type="submit" :loading="calculating" :disabled="fxIncome == null || cost == null">计算毛利</el-button>
+        <el-button type="primary" native-type="submit" :loading="calculating" :disabled="fxIncome == null || (!useChannelCost && cost == null)">计算毛利</el-button>
       </el-form>
       <el-alert v-if="marginError" :title="marginError" type="error" :closable="false" />
       <el-descriptions v-if="margin" :column="1" border class="margin-result">
         <el-descriptions-item label="手续费收入">{{ euro(margin.fee_income_minor) }}</el-descriptions-item>
+        <el-descriptions-item label="渠道及结算成本">{{ euro(margin.cost_minor) }}</el-descriptions-item>
         <el-descriptions-item label="预估毛利">{{ euro(margin.gross_margin_minor) }}</el-descriptions-item>
         <el-descriptions-item label="占汇款本金">{{ margin.gross_margin_percent_of_principal }}%</el-descriptions-item>
+        <el-descriptions-item v-if="margin.minimum_margin_minor != null" label="毛利红线">
+          {{ euro(margin.minimum_margin_minor) }}
+          <el-tag :type="margin.below_minimum ? 'danger' : 'success'">{{ margin.below_minimum ? '低于红线' : '达到红线' }}</el-tag>
+        </el-descriptions-item>
       </el-descriptions>
     </el-dialog>
   </section>
@@ -66,6 +78,7 @@ import { onMounted, ref, watch } from 'vue'
 import { get, post } from '@/request/http'
 import { getErrorMessage } from '@/utils/error'
 import type { Page } from './repository/remitOperationsRepository'
+import RemitMarginCostsDialog from './RemitMarginCostsDialog.vue'
 
 interface QuoteRecord {
   record_no: string
@@ -79,8 +92,11 @@ interface QuoteRecord {
 
 interface Margin {
   fee_income_minor: number
+  cost_minor: number
   gross_margin_minor: number
   gross_margin_percent_of_principal: number
+  minimum_margin_minor?: number
+  below_minimum?: boolean
 }
 
 const fundingLabels: Record<string, string> = { sepa: 'SEPA', applePay: 'Apple Pay', card: '银行卡' }
@@ -95,16 +111,18 @@ const member = ref('')
 const error = ref('')
 const loading = ref(false)
 const rows = ref<QuoteRecord[]>([])
+const costSettingsOpen = ref(false)
 const marginOpen = ref(false)
 const marginReference = ref('')
 const fxIncome = ref<number>()
 const cost = ref<number>()
+const useChannelCost = ref(false)
 const calculating = ref(false)
 const marginError = ref('')
 const margin = ref<Margin>()
 let filters = { record_no: '', member_id: '' }
 
-watch([fxIncome, cost], () => {
+watch([fxIncome, cost, useChannelCost], () => {
   margin.value = undefined
   marginError.value = ''
 })
@@ -145,6 +163,7 @@ function openMargin(reference: string) {
   marginReference.value = reference
   fxIncome.value = undefined
   cost.value = undefined
+  useChannelCost.value = false
   margin.value = undefined
   marginError.value = ''
   marginOpen.value = true
@@ -155,14 +174,15 @@ function closeMargin(done: () => void) {
 }
 
 async function calculateMargin() {
-  if (calculating.value || fxIncome.value == null || cost.value == null) return
+  const costMinor = cost.value == null ? undefined : Math.round(cost.value * 100)
+  if (calculating.value || fxIncome.value == null || (!useChannelCost.value && costMinor == null)) return
   calculating.value = true
   marginError.value = ''
   try {
     margin.value = await post<Margin>('/admin/remittance/margin-preview', {
       record_no: marginReference.value,
       fx_income_minor: Math.round(fxIncome.value * 100),
-      cost_minor: Math.round(cost.value * 100)
+      ...(useChannelCost.value ? { use_channel_cost: true } : { cost_minor: costMinor })
     })
   } catch (reason) {
     marginError.value = getErrorMessage(reason, '毛利预估失败')
@@ -177,6 +197,7 @@ onMounted(() => void load(1))
 <style scoped>
 .records-page { display: grid; gap: 16px; }
 .records-page h1 { margin: 0; }
+.records-heading { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .filters :deep(.el-form-item), .filters .el-button { margin: 0; }
 .filters .el-button,

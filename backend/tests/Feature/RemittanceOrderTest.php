@@ -227,6 +227,7 @@ final class RemittanceOrderTest extends TestCase
             $state = [
                 'order_id' => $reference, 'trade_id' => 'trade-'.$reference,
                 'income_status_code' => '00', 'outgoing_status_code' => '05', 'refund_status_code' => '00',
+                'buy_exchange_rate' => '7.966299', 'payee' => ['currency' => 'CNY', 'exchange_rate' => '7.2351', 'account' => 'private-account'],
             ];
             $replies = Http::sequence();
             foreach (['900002', 900002, null, ['900001'], 900001, '900001'] as $mid) {
@@ -249,7 +250,13 @@ final class RemittanceOrderTest extends TestCase
                 ]);
                 $this->assertDatabaseCount('member_notifications', $notices);
             }
-            $this->postJson($path)->assertOk()->assertJsonPath('data.status_label', '已下发');
+            $accepted = $this->postJson($path)->assertOk()->assertJsonPath('data.status_label', '已下发');
+            if ($whiteLabel) {
+                $accepted->assertJsonPath('data.provider_rates.buy_exchange_rate', '7.966299')
+                    ->assertJsonPath('data.provider_rates.payee_exchange_rate', '7.2351')->assertDontSee('private-account');
+            } else {
+                $accepted->assertJsonMissingPath('data.provider_rates');
+            }
             $this->assertDatabaseHas('remittance_orders', [
                 'reference' => $reference, 'income_code' => '00', 'outgoing_code' => '05',
             ]);

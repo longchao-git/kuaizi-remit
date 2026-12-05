@@ -206,7 +206,12 @@ final class YabandCheckoutReadinessTest extends TestCase
         $this->terms->fieldChanges = ['source_amount' => '100.00'];
         $this->postJson('/app/remittance/orders', $this->input)->assertStatus(503);
         $this->assertNothingReservedOrPaid();
-        $this->terms->fieldChanges = [];
+        foreach ([['amount' => '805.41'], ['currency' => 'EUR'], ['exchange_rate' => '8.05401']] as $mismatch) {
+            $this->terms->fieldChanges = ['payee' => $mismatch];
+            $this->postJson('/app/remittance/orders', $this->input)->assertStatus(503);
+            $this->assertNothingReservedOrPaid();
+        }
+        $this->terms->fieldChanges = ['payee' => ['exchange_rate' => '8.054000']];
         $reference = $this->postJson('/app/remittance/orders', $this->input)->assertOk()->json('data.reference');
         $this->assertTrue(RemittanceOrder::query()->where('reference', $reference)->sole()->white_label);
         $this->assertSame('https://checkout.example.test/api/whitelable/transaction/payment', $this->payments()[0][0]->url());

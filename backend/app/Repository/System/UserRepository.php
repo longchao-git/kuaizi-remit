@@ -75,18 +75,19 @@ final class UserRepository extends AbstractRepository
         $staff->tokens()->where('name', 'platform')->delete();
     }
 
-    public function recordRoleChange(User $operator, User $target, ?string $before, string $after): void
+    public function recordRoleChange(User $operator, User $target, ?string $before, string $after, bool $createdStaff = false): void
     {
         DB::table('platform_role_audits')->insert([
             'operator_id' => $operator->id, 'target_id' => $target->id,
             'operator_name' => $operator->name, 'target_name' => $target->name,
             'before_role' => $before, 'after_role' => $after, 'created_at' => now(),
+            'created_staff' => $createdStaff,
         ]);
     }
 
     public function staffAuditPage(int $page): LengthAwarePaginator
     {
-        return DB::table('platform_role_audits')->select('id', 'operator_name', 'target_name', 'before_role', 'after_role', 'created_at')
+        return DB::table('platform_role_audits')->select('id', 'operator_name', 'target_name', 'before_role', 'after_role', 'created_staff', 'created_at')
             ->orderByDesc('id')->paginate(20, page: $page);
     }
 
@@ -116,7 +117,7 @@ final class UserRepository extends AbstractRepository
     }
 
     /** 初始化管理端员工账号。 */
-    public function createPlatformStaff(string $email, string $name, string $password): User
+    public function createPlatformStaff(string $email, string $name, string $password, ?string $role = null): User
     {
         $staff = new User;
         $staff->forceFill([
@@ -124,6 +125,7 @@ final class UserRepository extends AbstractRepository
             'email' => $email,
             'password' => $password,
             'is_platform_staff' => true,
+            'platform_role' => $role,
         ])->saveOrFail();
 
         return $staff;
