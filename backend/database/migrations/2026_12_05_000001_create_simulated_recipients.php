@@ -9,17 +9,27 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('member_simulated_recipients', function (Blueprint $table): void {
-            $table->uuid('reference')->primary();
-            $table->foreignId('member_id')->constrained('users');
-            $table->string('channel_scope', 24);
-            $table->string('payout_method', 10);
-            $table->text('details');
-            $table->uuid('revision');
-            $table->timestamps();
-            $table->index(['member_id', 'channel_scope', 'payout_method']);
-        });
-        Schema::table('remittance_orders', fn (Blueprint $table) => $table->text('simulation_recipient')->nullable());
+        // MySQL commits the table creation before adding the indexes.
+        if (! Schema::hasTable('member_simulated_recipients')) {
+            Schema::create('member_simulated_recipients', function (Blueprint $table): void {
+                $table->uuid('reference')->primary();
+                $table->foreignId('member_id')->constrained('users');
+                $table->string('channel_scope', 24);
+                $table->string('payout_method', 10);
+                $table->text('details');
+                $table->uuid('revision');
+                $table->timestamps();
+            });
+        }
+
+        $columns = ['member_id', 'channel_scope', 'payout_method'];
+        if (! Schema::hasIndex('member_simulated_recipients', $columns)) {
+            Schema::table('member_simulated_recipients', fn (Blueprint $table) => $table->index($columns, 'sim_recipients_member_scope_method_idx'));
+        }
+
+        if (! Schema::hasColumn('remittance_orders', 'simulation_recipient')) {
+            Schema::table('remittance_orders', fn (Blueprint $table) => $table->text('simulation_recipient')->nullable());
+        }
     }
 
     public function down(): void
