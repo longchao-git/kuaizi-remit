@@ -427,6 +427,7 @@ import RemitPayoutAccounts from './RemitPayoutAccounts.vue';
 import RemitEmptyState from './RemitEmptyState.vue';
 import ChoiceSheet from '@/components/choice-sheet/ChoiceSheet.vue';
 import { listPayoutAccounts, type PayoutAccount } from './payoutAccounts';
+import { showWechatPayoutGuide } from './wechatPayoutGuide';
 import type { MemberCoupon } from './memberCoupon';
 import { declarationError, emptyDeclaration, fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';
 import { pendingNotice, syncMemberPush } from './memberPush';
@@ -1101,10 +1102,30 @@ function openPayoutMethodChoice() {
   payoutMethodChoiceOpen.value = true;
 }
 
-function selectPayoutMethod(value: string) {
+async function selectPayoutMethod(value: string) {
   if (!payoutMethodChoiceOpen.value || busy.value) return;
   const selected = payoutMethods.find(method => method.value === value);
   if (!selected) return;
+  if (selected.value === 'wechat' && !member.value?.simulation_mode) {
+    const token = sessionService.getToken();
+    busy.value = true;
+    try {
+      const accounts = await listPayoutAccounts('wechat');
+      if (sessionService.getToken() !== token || !payoutMethodChoiceOpen.value) return;
+      if (!accounts.length) {
+        showWechatPayoutGuide();
+        return;
+      }
+    } catch (reason) {
+      if (sessionService.getToken() !== token || !payoutMethodChoiceOpen.value) return;
+      if (reason instanceof UnauthorizedError) expire();
+      else if (reason instanceof Error && reason.message === '本人收款账户核验尚未开通') showWechatPayoutGuide();
+      else uni.showToast({ title: reason instanceof Error ? reason.message : '暂无法核验微信收款账户', icon: 'none' });
+      return;
+    } finally {
+      busy.value = false;
+    }
+  }
   payoutMethod.value = selected.value;
   payoutMethodChoiceOpen.value = false;
 }
