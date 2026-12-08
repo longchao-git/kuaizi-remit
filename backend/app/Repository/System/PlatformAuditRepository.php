@@ -36,9 +36,11 @@ final class PlatformAuditRepository extends AbstractRepository
         $reviews = DB::table('remittance_reconciliation_lines as lines')
             ->leftJoin('users', 'users.id', '=', 'lines.reviewed_by')->whereNotNull('lines.reviewed_at')
             ->selectRaw('? AS action, lines.id AS reference_id, lines.reviewed_by AS operator_id, users.name AS operator_name, lines.reviewed_at AS occurred_at', ['reconciliation_reviewed']);
+        $notes = DB::table('remittance_order_history_entries')->where('kind', 'note')
+            ->selectRaw('? AS action, id AS reference_id, operator_id, operator_name, created_at AS occurred_at', ['order_note_added']);
         $timeline = DB::query()->fromSub(
             $rules->unionAll($roles)->unionAll($couponsIssued)->unionAll($couponsRevoked)
-                ->unionAll($notifications)->unionAll($imports)->unionAll($reviews),
+                ->unionAll($notifications)->unionAll($imports)->unionAll($reviews)->unionAll($notes),
             'activity',
         );
         if ($action !== null) {

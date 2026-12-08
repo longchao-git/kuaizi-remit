@@ -43,4 +43,20 @@ final class RemittanceOrderController extends AbstractController
 
         return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());
     }
+
+    public function notes(Request $request, string $reference): JsonResponse
+    {
+        $input = $request->validate(['page' => ['sometimes', 'integer', 'between:1,1000000']]);
+        $result = $this->orders->staffNotes($reference, (int) ($input['page'] ?? 1));
+
+        return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());
+    }
+
+    public function addNote(Request $request, string $reference): JsonResponse
+    {
+        $input = $request->validate(['request_id' => ['required', 'uuid'], 'note' => ['required', 'string', 'max:500']]);
+        $result = $this->orders->addStaffNote($reference, $request->user(), $input['request_id'], trim($input['note']));
+
+        return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());
+    }
 }

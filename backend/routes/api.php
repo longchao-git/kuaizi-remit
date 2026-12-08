@@ -90,6 +90,12 @@ Route::middleware('auth:sanctum')->prefix('admin/remittance')->group(function ()
         ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::VIEW_ORDERS);
     Route::get('/orders/{reference}', [RemittanceOrderController::class, 'show'])->whereUuid('reference')
         ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::VIEW_ORDERS);
+    Route::middleware([RequirePlatformPermission::class.':'.RemittancePermission::VIEW_ORDERS,
+        RequirePlatformPermission::class.':'.RemittancePermission::SUPPORT])->group(function (): void {
+            Route::get('/orders/{reference}/notes', [RemittanceOrderController::class, 'notes'])->whereUuid('reference');
+            Route::post('/orders/{reference}/notes', [RemittanceOrderController::class, 'addNote'])->whereUuid('reference')
+                ->middleware('throttle:30,1,remit-order-note');
+        });
     Route::post('/orders/{reference}/refresh', [RemittanceOrderController::class, 'refresh'])->whereUuid('reference')
         ->middleware([RequirePlatformPermission::class.':'.RemittancePermission::SYNC_ORDERS, 'throttle:15,1,remit-order-refresh:']);
     Route::middleware(RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_MATERIALS)->group(function () {
@@ -105,6 +111,10 @@ Route::middleware('auth:sanctum')->prefix('admin/remittance')->group(function ()
         ->whereIn('method', ['sepa', 'applePay', 'card'])
         ->middleware([RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RULES, 'throttle:20,1,remit-preview-costs:']);
     Route::get('/members', [PlatformMemberController::class, 'index'])
+        ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::VIEW_MEMBERS);
+    Route::get('/members/{member}', [PlatformMemberController::class, 'show'])->whereNumber('member')
+        ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::VIEW_MEMBERS);
+    Route::get('/members/{member}/payout-account-drafts', [PlatformMemberController::class, 'payoutAccountDrafts'])->whereNumber('member')
         ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::VIEW_MEMBERS);
     Route::get('/status-reasons', StatusReasonController::class)
         ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::VIEW_STATUS_REASONS);

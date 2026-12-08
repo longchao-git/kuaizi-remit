@@ -5,7 +5,10 @@ namespace App\Service\Remittance;
 use App\Common\PaginationPayload;
 use App\Common\Result;
 use App\Model\Remittance\RemittanceOrder;
+use App\Model\Remittance\RemittanceOrderHistoryEntry;
+use App\Model\System\User;
 use App\Repository\Remittance\RemittanceCouponRepository;
+use App\Repository\Remittance\RemittanceOrderHistoryRepository;
 use App\Repository\Remittance\RemittanceOrderRepository;
 use App\Repository\Remittance\YabandMaterialRequestRepository;
 use App\Repository\Remittance\YabandRemitMemberRepository;
@@ -34,6 +37,7 @@ final class RemittanceOrderService
         private YabandRemitMemberRepository $members,
         private YabandMaterialRequestRepository $materials,
         private MemberMaterialReminder $materialReminder,
+        private RemittanceOrderHistoryRepository $history,
     ) {}
 
     /** 返回保存的订单。App 始终带当前会员编号作为归属条件。 */
@@ -113,10 +117,57 @@ final class RemittanceOrderService
     /** 员工按订单查看持久化的快照，不返回用户付款链接。 */
     public function staffDetails(string $reference): Result
     {
+        $order = $this->staffOrder($reference);
+
+        return $order === null ? Result::fail('订单不存在', 404) : Result::success([
+            ...$this->format($order, staff: true),
+            'timeline' => $this->history->states($order->getKey())->map(static fn (RemittanceOrderHistoryEntry $entry) => [
+                'id' => (string) $entry->getKey(), 'kind' => $entry->kind,
+                'state_code' => $entry->state_code, 'confirmed_at' => $entry->created_at->toISOString(),
+            ])->all(),
+        ]);
+    }
+
+    public function staffNotes(string $reference, int $page): Result
+    {
+        $order = $this->staffOrder($reference);
+        if ($order === null) {
+            return Result::fail('订单不存在', 404);
+        }
+        $rows = $this->history->notes($order->getKey(), $page);
+        $notes = array_map($this->formatNote(...), $rows->items());
+
+        return Result::success(PaginationPayload::from($notes, $rows->total(), $page, $rows->perPage())->toArray());
+    }
+
+    /** 相同员工重试同一条备注时复用原记录。 */
+    public function addStaffNote(string $reference, User $operator, string $requestId, string $note): Result
+    {
+        $order = $this->staffOrder($reference);
+        if ($order === null) {
+            return Result::fail('订单不存在', 404);
+        }
+        $entry = $this->history->storeNote($order->getKey(), $operator, strtolower($requestId), $note);
+        if ($entry->operator_id !== $operator->getKey() || $entry->note !== $note) {
+            return Result::fail('备注请求已使用，请刷新后重试', 409);
+        }
+
+        return Result::success($this->formatNote($entry));
+    }
+
+    private function formatNote(RemittanceOrderHistoryEntry $entry): array
+    {
+        return [
+            'id' => (string) $entry->getKey(), 'note' => $entry->note,
+            'operator_name' => $entry->operator_name, 'created_at' => $entry->created_at->toISOString(),
+        ];
+    }
+
+    private function staffOrder(string $reference): ?RemittanceOrder
+    {
         $order = $this->orders->find(strtolower($reference), null);
 
-        return $order === null || $order->channel_scope === RemittanceChannels::TEST_SMS
-            ? Result::fail('订单不存在', 404) : Result::success($this->format($order, staff: true));
+        return $order?->channel_scope === RemittanceChannels::TEST_SMS ? null : $order;
     }
 
     /** 先按本地绑定核对通知标识，资金状态以主动查询结果为准。 */
@@ -270,6 +321,9 @@ final class RemittanceOrderService
         };
         $this->database->transaction(function () use ($order, $income, $outgoing, $refund, $title, $simulateMaterials, $rates): void {
             $this->coupons->lockMember((int) $order->member_id);
+            if (! RemittanceChannels::isSimulated($order->channel_scope ?? '')) {
+                $this->history->recordStateChanges($order, $income, $outgoing, $refund);
+            }
             $this->orders->saveProviderState($order, $income, $outgoing, $refund, $rates);
             $this->coupons->syncOrder($order->reference, $income, $refund);
             if ($simulateMaterials) {

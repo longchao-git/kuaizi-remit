@@ -17,6 +17,23 @@ export interface MemberRow {
   created_at: string | null
 }
 
+export interface MemberDetail extends MemberRow {
+  kyc_details: {
+    idv_code: string | null
+    profile_code: string | null
+    remittance_code: string | null
+    remittance_enabled: boolean | null
+    updated_at: string | null
+  }
+}
+
+export interface MemberPayoutDraft {
+  reference: string
+  payout_method: 'bank' | 'wechat'
+  masked_account: string
+  updated_at: string
+}
+
 export interface MemberOrderSummary {
   reference: string
   principal_minor: number
@@ -51,6 +68,14 @@ const base = '/admin/remittance'
 
 export function listMembers(page: number, keyword: string) {
   return get<Page<MemberRow>>(`${base}/members`, { page, keyword })
+}
+
+export function getMember(member: string) {
+  return get<MemberDetail>(`${base}/members/${encodeURIComponent(member)}`)
+}
+
+export function listMemberPayoutDrafts(member: string, page: number) {
+  return get<Page<MemberPayoutDraft>>(`${base}/members/${encodeURIComponent(member)}/payout-account-drafts`, { page })
 }
 
 export async function listRecentMemberOrders(member: string) {

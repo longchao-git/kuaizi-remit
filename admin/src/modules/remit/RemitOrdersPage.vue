@@ -118,13 +118,36 @@
           </el-descriptions>
         </el-card>
         <el-card shadow="never" class="order-list order-timeline remit-card">
-          <template #header><h2>订单时间线（马德里）</h2></template>
+          <template #header>
+            <h2>订单时间线（马德里）</h2>
+            <el-button v-if="canSync && detail.can_refresh" link type="primary" :loading="syncing === detail.reference"
+              @click="refresh(detail.reference)">查询雅本状态</el-button>
+          </template>
           <el-timeline>
             <el-timeline-item :timestamp="dateTime.format(new Date(detail.created_at))">订单创建</el-timeline-item>
+            <el-timeline-item v-for="event in detail.timeline" :key="event.id"
+              :timestamp="dateTime.format(new Date(event.confirmed_at))">{{ timelineLabel(event) }}</el-timeline-item>
             <el-timeline-item v-if="detail.provider_checked_at" :timestamp="dateTime.format(new Date(detail.provider_checked_at))">
               最近一次上游状态查询
             </el-timeline-item>
           </el-timeline>
+        </el-card>
+        <el-card v-if="canSupport" shadow="never" class="order-list remit-card order-notes">
+          <template #header><h2>客服备注</h2></template>
+          <el-alert v-if="notesError" :title="notesError" type="error" :closable="false" />
+          <div v-loading="notesLoading">
+            <el-empty v-if="!notes.length" :image-size="45" description="暂无备注" />
+            <div v-for="entry in notes" :key="entry.id" class="order-note">
+              <p>{{ entry.note }}</p>
+              <small>{{ entry.operator_name || '员工' }} · {{ dateTime.format(new Date(entry.created_at)) }}</small>
+            </div>
+          </div>
+          <el-pagination v-if="notesTotal > 20" :current-page="notesPage" :total="notesTotal" :page-size="20"
+            layout="prev, pager, next" @current-change="loadNotes" />
+          <el-input v-model="noteDraft" type="textarea" :rows="3" maxlength="500" aria-label="客服备注" show-word-limit
+            :disabled="noteSaving" placeholder="填写仅客服可见的备注" />
+          <el-alert v-if="noteError" :title="noteError" type="error" :closable="false" />
+          <el-button type="primary" :disabled="!noteDraft.trim()" :loading="noteSaving" @click="saveNote">保存备注</el-button>
         </el-card>
         <el-card shadow="never" class="order-list order-fees remit-card">
           <template #header><h2>费用与定价明细</h2></template>
@@ -162,6 +185,8 @@ interface Order {
   outgoing_code: string
   refund_code: string
   provider_checked_at: string | null
+  can_refresh?: boolean
+  timeline?: TimelineEvent[]
   provider_rates?: { buy_exchange_rate?: string; payee_exchange_rate?: string }
   created_at: string
   trade_id?: string | null
@@ -176,6 +201,20 @@ interface Order {
     total_payable_minor?: number
     eta?: string
   }
+}
+
+interface TimelineEvent {
+  id: string
+  kind: 'payment' | 'payout' | 'refund'
+  state_code: string
+  confirmed_at: string
+}
+
+interface OrderNote {
+  id: string
+  note: string
+  operator_name: string | null
+  created_at: string
 }
 
 const path = '/admin/remittance/orders'
@@ -196,6 +235,7 @@ type Summary = Record<(typeof summaryLabels)[number][0], number>
 const paymentLabels: Record<string, string> = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '银行卡付款' }
 const payoutLabels: Record<string, string> = { wechat: '微信收款', bank: '银行卡收款' }
 const canSync = computed(() => staff.permissions.includes('remit:orders:sync'))
+const canSupport = computed(() => staff.permissions.includes('remit:support:reply'))
 const page = ref(1)
 const total = ref(0)
 const summary = ref<Summary>()
@@ -212,6 +252,16 @@ const detailError = ref('')
 const error = ref('')
 const busy = ref(false)
 const syncing = ref('')
+const notes = ref<OrderNote[]>([])
+const notesPage = ref(1)
+const notesTotal = ref(0)
+const notesLoading = ref(false)
+const notesError = ref('')
+const noteError = ref('')
+const noteDraft = ref('')
+const noteSaving = ref(false)
+let notesVersion = 0
+let noteRetry: { order: string; note: string; request_id: string } | undefined
 let listVersion = 0
 let detailVersion = 0
 
@@ -233,6 +283,58 @@ function statusTone(status: string) {
   if (/异常|未完成/.test(status)) return 'danger'
   if (status === '已下发' || status === '已退款') return 'success'
   return 'warning'
+}
+
+const timelineLabels: Record<TimelineEvent['kind'], Record<string, string>> = {
+  payment: { '00': '确认收到付款', '01': '付款已创建', '02': '待确认付款', '03': '付款处理中', '05': '付款未完成', '06': '付款未完成', '07': '付款未完成', '08': '付款未完成' },
+  payout: { '01': '等待下发', '03': '下发异常', '04': '下发处理中', '05': '确认已下发', '06': '下发失败', '07': '下发异常' },
+  refund: { '00': '未退款', '01': '退款已发起', '02': '退款待处理', '03': '退款处理中', '04': '确认已退款', '05': '退款异常', '06': '退款异常', '07': '退款已取消' }
+}
+const timelineKinds = { payment: '付款', payout: '下发', refund: '退款' }
+function timelineLabel(event: TimelineEvent) {
+  return timelineLabels[event.kind][event.state_code] ?? `${timelineKinds[event.kind]}状态 ${event.state_code}`
+}
+
+async function loadNotes(next: number) {
+  const order = selected.value
+  if (!order || !canSupport.value) return
+  const version = ++notesVersion
+  notesLoading.value = true
+  notesError.value = ''
+  try {
+    const result = await get<Page<OrderNote>>(path + '/' + encodeURIComponent(order) + '/notes', { page: next })
+    if (version !== notesVersion) return
+    notes.value = result.list
+    notesTotal.value = result.total
+    notesPage.value = result.page
+  } catch (reason) {
+    if (version === notesVersion) notesError.value = getErrorMessage(reason, '读取客服备注失败')
+  } finally {
+    if (version === notesVersion) notesLoading.value = false
+  }
+}
+
+async function saveNote() {
+  const order = selected.value
+  const note = noteDraft.value.trim()
+  if (!canSupport.value || !order || !note || noteSaving.value) return
+  noteError.value = ''
+  noteSaving.value = true
+  try {
+    if (noteRetry?.note !== note || noteRetry.order !== order) {
+      noteRetry = { order, note, request_id: crypto.randomUUID() }
+    }
+    const draft = noteRetry
+    await post<OrderNote>(path + '/' + encodeURIComponent(order) + '/notes', { request_id: draft.request_id, note })
+    if (noteRetry !== draft) return
+    noteRetry = undefined
+    noteDraft.value = ''
+    await loadNotes(1)
+  } catch (reason) {
+    if (selected.value === order) noteError.value = getErrorMessage(reason, '保存客服备注失败')
+  } finally {
+    if (selected.value === order) noteSaving.value = false
+  }
 }
 
 async function loadList() {
@@ -323,6 +425,7 @@ async function refresh(order: string) {
   try {
     await post<Order>(path + '/' + order + '/refresh', {})
     if (!selected.value) await loadList()
+    else if (selected.value === order) await loadDetail(order)
     ElMessage.success('订单状态已更新')
   } catch (reason) {
     ElMessage.error(getErrorMessage(reason, '查询雅本失败'))
@@ -346,9 +449,28 @@ watch(() => route.query, () => {
   payout.value = stringQuery('payout_method')
   void loadList()
 }, { immediate: true })
+
+watch([selected, canSupport], ([order, allowed]) => {
+  notesVersion++
+  notes.value = []
+  notesTotal.value = 0
+  notesPage.value = 1
+  notesLoading.value = false
+  notesError.value = ''
+  noteDraft.value = ''
+  noteError.value = ''
+  noteSaving.value = false
+  noteRetry = undefined
+  if (order && allowed && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(order)) void loadNotes(1)
+}, { immediate: true })
 </script>
 
 <style scoped>
+.order-note { border-bottom: 1px solid var(--el-border-color-lighter); padding: 10px 0; }
+.order-note p { margin: 0 0 4px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.order-note small { color: var(--el-text-color-secondary); }
+.order-notes :deep(.el-textarea), .order-notes :deep(.el-pagination), .order-notes :deep(.el-alert) { margin: 12px 0; }
+
 .orders-page {
   display: grid;
   gap: 16px;
