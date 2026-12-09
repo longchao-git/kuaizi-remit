@@ -79,7 +79,7 @@ final class MemberCheckoutService
         $sandboxBank = ($snapshot['sandbox_bank_recipient'] ?? false) === true;
         $bankCheckout = $sandboxBank || ($snapshot['bank_recipient_at_checkout'] ?? false) === true;
         $method = $snapshot['payment_method'] ?? '';
-        $cardPayment = $sandboxBank && $method === 'card';
+        $cardPayment = $bankCheckout && $method === 'card';
         $applePay = $bankCheckout && $method === 'applePay';
         try {
             $scope = $this->channels->storedScope($quote->channel_scope);

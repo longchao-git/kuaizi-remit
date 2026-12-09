@@ -485,7 +485,7 @@ import RemitCoupons from './RemitCoupons.vue';
 import RemitCouponOffer from './RemitCouponOffer.vue';
 import RemitOrders from './RemitOrders.vue';
 import RemitOrderConfirmation from './RemitOrderConfirmation.vue';
-import type { SandboxFundingCard } from './sandboxFundingCard';
+import type { FundingCard } from './fundingCard';
 import RemitMaterials from './RemitMaterials.vue';
 import RemitTickets from './RemitTickets.vue';
 import RemitKyc from './RemitKyc.vue';
@@ -1347,7 +1347,7 @@ function confirmSelectedPayout() {
   });
 }
 
-function submitOrder(fundingCard?: SandboxFundingCard) {
+function submitOrder(fundingCard?: FundingCard) {
   return perform(async () => {
     const selected = confirmation.value;
     if (!selected || quote.value?.record_no !== selected.quote.record_no) {

@@ -19,6 +19,8 @@ return [
     'sandbox_ideal_fee_basis_points' => env('YABAND_REMIT_SANDBOX_IDEAL_FEE_BASIS_POINTS', 0),
     'production_bank_checkout_enabled' => env('YABAND_REMIT_PRODUCTION_BANK_CHECKOUT_ENABLED', false),
     'production_ideal_fee_basis_points' => env('YABAND_REMIT_PRODUCTION_IDEAL_FEE_BASIS_POINTS'),
+    'production_card_checkout_enabled' => env('YABAND_REMIT_PRODUCTION_CARD_CHECKOUT_ENABLED', false),
+    'production_card_fee_basis_points' => env('YABAND_REMIT_PRODUCTION_CARD_FEE_BASIS_POINTS'),
     'production_apple_pay_checkout_enabled' => env('YABAND_REMIT_PRODUCTION_APPLE_PAY_CHECKOUT_ENABLED', false),
     'production_apple_pay_fee_basis_points' => env('YABAND_REMIT_PRODUCTION_APPLE_PAY_FEE_BASIS_POINTS'),
     'white_label_apple_pay_token_format' => env('YABAND_REMIT_WHITE_LABEL_APPLE_PAY_TOKEN_FORMAT', 'base64'),

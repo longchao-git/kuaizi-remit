@@ -58,6 +58,7 @@ final class MemberQuoteService
             $sandbox = $isBank && YabandBankCheckout::sandboxEnabled($scope);
             $idealFee = $isBank ? YabandBankCheckout::idealFee($scope, $sandbox) : null;
             $applePayFee = $isBank ? YabandBankCheckout::productionApplePayFee($scope) : null;
+            $cardFee = $isBank ? YabandBankCheckout::productionCardFee($scope) : null;
             if ($input['payment_method'] === YabandBankCheckout::METHOD && $idealFee === null) {
                 return Result::fail('iDEAL 付款暂不可用，请选择其他方式。', 409);
             }
@@ -77,7 +78,7 @@ final class MemberQuoteService
             }
         }
         if ($locked === null && $referenceRate === null
-            && ($idealFee !== null || $applePayFee !== null || config('yaband_remit.reference_rate_enabled') === true)) {
+            && ($idealFee !== null || $applePayFee !== null || $cardFee !== null || config('yaband_remit.reference_rate_enabled') === true)) {
             try {
                 $referenceRate = $this->referenceRates->current();
             } catch (YabandException|LockTimeoutException) {
@@ -102,6 +103,7 @@ final class MemberQuoteService
             allowSimulationFallback: $fullLocalTesting,
             idealFee: $idealFee,
             applePayFee: $applePayFee,
+            cardFee: $cardFee,
         );
         if ($quote->isFail()) {
             $message = match ($quote->getMsg()) {

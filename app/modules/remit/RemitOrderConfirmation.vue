@@ -92,7 +92,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { formatAmount, formatRemitTimestamp } from './previewOrder';
 import { fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';
-import type { SandboxFundingCard } from './sandboxFundingCard';
+import type { FundingCard } from './fundingCard';
 
 const props = defineProps<{
   quote: {
@@ -119,11 +119,12 @@ const props = defineProps<{
   error: string;
   pageVisible: boolean;
 }>();
-const emit = defineEmits<{ confirm: [fundingCard?: SandboxFundingCard]; account: []; payment: [] }>();
+const emit = defineEmits<{ confirm: [fundingCard?: FundingCard]; account: []; payment: [] }>();
 const payments = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '借记卡 / 信用卡', ideal: 'iDEAL' };
 const clock = ref(Date.now());
 const expired = computed(() => !props.quote.expires_at || clock.value >= props.quote.expires_at * 1000);
-const needsFundingCard = computed(() => props.quote.sandbox_bank_recipient === true && props.quote.payment_method === 'card');
+const needsFundingCard = computed(() => props.quote.payment_method === 'card'
+  && (props.quote.bank_recipient_at_checkout === true || props.quote.sandbox_bank_recipient === true));
 const cardHolder = ref('');
 const cardNumber = ref('');
 const expiryMonth = ref('');
@@ -163,7 +164,7 @@ function confirm() {
     cardError.value = '请输入三位安全码';
     return;
   }
-  const fundingCard: SandboxFundingCard = {
+  const fundingCard: FundingCard = {
     card_holder: holder,
     card_number: cardNumber.value,
     expiration_month: expiryMonth.value,

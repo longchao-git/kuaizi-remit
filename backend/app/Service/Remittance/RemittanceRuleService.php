@@ -157,6 +157,7 @@ final class RemittanceRuleService
         bool $allowSimulationFallback = false,
         ?int $idealFee = null,
         ?int $applePayFee = null,
+        ?int $cardFee = null,
     ): Result {
         $rule = $testSimulation ? null : $this->rules->findByKey('quote');
         if (! $testSimulation && ! $allowSimulationFallback && $rule === null) {
@@ -169,6 +170,9 @@ final class RemittanceRuleService
         }
         if ($applePayFee !== null) {
             $settings['payment']['applePay']['basis_points'] = $applePayFee;
+        }
+        if ($cardFee !== null) {
+            $settings['payment']['card']['basis_points'] = $cardFee;
         }
         $spread = $settings['spread_basis_points'] ?? 0;
         $customerRate = intdiv($rate * (10_000 - $spread) + 5_000, 10_000);

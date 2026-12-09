@@ -1,4 +1,4 @@
-export interface SandboxFundingCard {
+export interface FundingCard {
   card_holder: string;
   card_number: string;
   expiration_month: string;

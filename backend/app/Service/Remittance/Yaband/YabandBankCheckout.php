@@ -19,6 +19,7 @@ final class YabandBankCheckout
         if (! $sandbox) {
             return match ($method) {
                 self::METHOD => self::idealFee($scope, false) !== null,
+                'card' => self::productionCardFee($scope) !== null,
                 'applePay' => self::productionApplePayFee($scope) !== null,
                 default => false,
             };
@@ -50,6 +51,16 @@ final class YabandBankCheckout
         $key = $sandbox ? 'sandbox_ideal_fee_basis_points' : 'production_ideal_fee_basis_points';
 
         return self::configuredFee($key);
+    }
+
+    /** 正式银行卡付款须独立开启并显式配置通道费。 */
+    public static function productionCardFee(string $scope): ?int
+    {
+        if (! self::productionEnabled($scope) || config('yaband_remit.production_card_checkout_enabled') !== true) {
+            return null;
+        }
+
+        return self::configuredFee('production_card_fee_basis_points');
     }
 
     /** 正式 Apple Pay 须配置授权数据契约和独立通道费。 */

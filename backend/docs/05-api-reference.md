@@ -266,6 +266,8 @@
 
 白标银行卡报价带 `bank_recipient_at_checkout=true` 时，以 `bank_recipient` 对象提交本笔收款资料。对象含 `first_name`、`last_name`、`account`、`phone` 及 `platform`，对应持卡人姓名、银联卡号、收款手机号和客户端平台。Apple Pay 同时提交 `apple_pay_token`，值为 PassKit `paymentData` 的 Base64 编码。服务器按该商户配置转换并校验最终发送给雅本的 Token。
 
+白标借记卡或信用卡付款报价同时提交 `funding_card`，包含 `card_holder`、`card_number`、`expiration_month`、`expiration_year` 和 `cvc`。正式与沙箱的启用配置相互独立。付款卡资料只随本次签名请求发送。回跳后从订单查询结果读取入账状态。
+
 成功响应包含 `reference`、可空的 `payment_url` 和 `income_code`。Apple Pay 以核实后的 `income_code=00` 确认入账成功。
 
 ### POST `/app/remittance/orders/{reference}/refresh`

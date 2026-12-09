@@ -283,6 +283,10 @@ final class YabandBankCheckoutTest extends TestCase
     {
         if ($production) {
             $this->configureProduction();
+            config([
+                'yaband_remit.production_card_checkout_enabled' => true,
+                'yaband_remit.production_card_fee_basis_points' => 100,
+            ]);
         } else {
             config(['yaband_remit.sandbox_card_checkout_enabled' => true]);
         }
@@ -316,14 +320,29 @@ final class YabandBankCheckoutTest extends TestCase
     {
         yield 'sandbox card' => ['card', false];
         yield 'production iDEAL' => ['ideal', true];
+        yield 'production card' => ['card', true];
     }
 
-    public function test_card_checkout_sends_credentials_only_to_provider_and_opens_verification_url(): void
+    #[DataProvider('cardCheckoutEnvironments')]
+    public function test_card_checkout_sends_credentials_only_to_provider_and_opens_verification_url(bool $production): void
     {
-        config(['yaband_remit.sandbox_card_checkout_enabled' => true, 'yaband_remit.sandbox_ideal_fee_basis_points' => -1]);
+        if ($production) {
+            $this->configureProduction();
+            config([
+                'yaband_remit.production_ideal_fee_basis_points' => null,
+                'yaband_remit.production_card_checkout_enabled' => true,
+                'yaband_remit.production_card_fee_basis_points' => 160,
+            ]);
+            $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'payment_method' => 'sepa'])
+                ->assertOk()->assertJsonPath('data.payment_options.card.channel_fee_minor', 160);
+        } else {
+            config(['yaband_remit.sandbox_card_checkout_enabled' => true, 'yaband_remit.sandbox_ideal_fee_basis_points' => -1]);
+        }
+        $channelFee = $production ? 160 : 80;
         $reference = $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'payment_method' => 'card'])
             ->assertOk()->assertJsonPath('data.can_submit', true)
-            ->assertJsonPath('data.channel_fee_minor', 80)->json('data.record_no');
+            ->assertJsonPath('data.bank_recipient_at_checkout', true)
+            ->assertJsonPath('data.channel_fee_minor', $channelFee)->json('data.record_no');
         $checkout = $this->checkout($reference);
         $this->postJson('/api/app/remittance/orders', $checkout)->assertStatus(422);
         $this->postJson('/api/app/remittance/orders', [...$checkout, 'apple_pay_token' => 'test-token'])->assertStatus(422);
@@ -337,6 +356,7 @@ final class YabandBankCheckoutTest extends TestCase
         $order = $this->postJson('/api/app/remittance/orders', $checkout)->assertOk()
             ->assertJsonPath('data.payment_url', 'https://merchant.example.test/payment')->json('data.reference');
         $this->assertSame('Card', $this->payment['sub_pay_method']);
+        $this->assertSame($production ? '6.60' : '5.80', $this->payment['customer_fee']);
         $this->assertFalse($this->payment['gettoken']);
         $this->assertEquals(self::CARD, json_decode($this->payment['cardinfo'], true, flags: JSON_THROW_ON_ERROR));
         $details = $this->getJson('/api/app/remittance/orders/'.$order)->assertOk();
@@ -348,6 +368,12 @@ final class YabandBankCheckoutTest extends TestCase
         $checkout['funding_card']['cvc'] = '890';
         $this->postJson('/api/app/remittance/orders', $checkout)->assertOk()->assertJsonPath('data.reference', $order);
         $this->assertSame(1, $this->paymentCount);
+    }
+
+    public static function cardCheckoutEnvironments(): iterable
+    {
+        yield 'sandbox' => [false];
+        yield 'production' => [true];
     }
 
     public function test_wallet_checkout_uses_token_and_verifies_paid_state_by_query_without_redirect(): void
@@ -452,12 +478,20 @@ final class YabandBankCheckoutTest extends TestCase
     }
 
     #[DataProvider('cardPaymentResults')]
-    public function test_card_return_queries_and_persists_the_provider_result(string $code, string $status): void
+    public function test_card_return_queries_and_persists_the_provider_result(string $code, string $status, bool $production): void
     {
-        config([
-            'yaband_remit.sandbox_card_checkout_enabled' => true,
-            'yaband_remit.payment_redirect_url' => 'https://merchant.example.test/payment/return',
-        ]);
+        if ($production) {
+            $this->configureProduction();
+            config([
+                'yaband_remit.production_card_checkout_enabled' => true,
+                'yaband_remit.production_card_fee_basis_points' => 0,
+            ]);
+        } else {
+            config([
+                'yaband_remit.sandbox_card_checkout_enabled' => true,
+                'yaband_remit.payment_redirect_url' => 'https://merchant.example.test/payment/return',
+            ]);
+        }
         $quote = $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'payment_method' => 'card'])
             ->assertOk()->assertJsonPath('data.can_submit', true)->json('data.record_no');
         $checkout = [...$this->checkout($quote), 'funding_card' => self::CARD];
@@ -488,11 +522,13 @@ final class YabandBankCheckoutTest extends TestCase
 
     public static function cardPaymentResults(): iterable
     {
-        yield 'paid' => ['00', 'paid'];
-        yield 'declined' => ['05', 'declined'];
+        yield 'sandbox paid' => ['00', 'paid', false];
+        yield 'sandbox declined' => ['05', 'declined', false];
+        yield 'production paid' => ['00', 'paid', true];
+        yield 'production declined' => ['05', 'declined', true];
     }
 
-    public function test_card_enablement_is_rechecked_on_checkout_and_does_not_allow_production(): void
+    public function test_sandbox_card_enablement_is_rechecked_and_quote_cannot_cross_environment(): void
     {
         config(['yaband_remit.sandbox_card_checkout_enabled' => true]);
         $quote = $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'payment_method' => 'card'])
@@ -502,6 +538,31 @@ final class YabandBankCheckoutTest extends TestCase
         $this->postJson('/api/app/remittance/orders', $checkout)->assertStatus(409);
         config(['yaband_remit.sandbox_card_checkout_enabled' => true, 'yaband_remit.environment' => 'production']);
         $this->postJson('/api/app/remittance/orders', $checkout)->assertStatus(409);
+        $this->assertSame(0, $this->paymentCount);
+        $this->assertDatabaseCount('remittance_orders', 0);
+    }
+
+    public function test_production_card_requires_its_own_switch_valid_fee_and_callback_verification(): void
+    {
+        $this->configureProduction();
+        $input = [...self::QUOTE, 'payment_method' => 'card'];
+        config(['yaband_remit.sandbox_card_checkout_enabled' => true]);
+        $this->postJson('/app/remittance/quotes', $input)->assertOk()->assertJsonPath('data.can_submit', false);
+
+        config(['yaband_remit.production_card_checkout_enabled' => true]);
+        $this->postJson('/app/remittance/quotes', $input)->assertOk()->assertJsonPath('data.can_submit', false);
+        config(['yaband_remit.production_card_fee_basis_points' => -1]);
+        $this->postJson('/app/remittance/quotes', $input)->assertOk()->assertJsonPath('data.can_submit', false);
+
+        config(['yaband_remit.production_card_fee_basis_points' => 0]);
+        $quote = $this->postJson('/app/remittance/quotes', $input)->assertOk()
+            ->assertJsonPath('data.can_submit', true)->assertJsonPath('data.channel_fee_minor', 0)->json('data.record_no');
+        $checkout = [...$this->checkout($quote), 'funding_card' => self::CARD];
+        config(['yaband_remit.callback_verification_enabled' => false]);
+        $this->postJson('/app/remittance/orders', $checkout)->assertConflict();
+
+        config(['yaband_remit.callback_verification_enabled' => true, 'yaband_remit.production_card_checkout_enabled' => false]);
+        $this->postJson('/app/remittance/orders', $checkout)->assertConflict();
         $this->assertSame(0, $this->paymentCount);
         $this->assertDatabaseCount('remittance_orders', 0);
     }

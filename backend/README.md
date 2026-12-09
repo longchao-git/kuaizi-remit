@@ -125,6 +125,12 @@ docker exec -it kuaizi-remit-api php artisan remit:create-admin admin@kuaizi.loc
 
 正式商户开通后须联调真实参考汇率、入账查单及首次与重发回调验签。本地自动化测试使用上游模拟响应。正式扣款与到账以真实联调结果为准。
 
+### 正式借记卡和信用卡付款
+
+正式 MID 开通白标 `Card` 后，配置正式接口地址、MID、鉴权签名、回调验签及 HTTPS 回跳和交易通知地址。启用共用的 `YABAND_REMIT_PRODUCTION_BANK_CHECKOUT_ENABLED` 和独立的 `YABAND_REMIT_PRODUCTION_CARD_CHECKOUT_ENABLED`，再填写 `YABAND_REMIT_PRODUCTION_CARD_FEE_BASIS_POINTS`。正式卡付款默认关闭。通道费填整数基点，允许 `0`，用于报价和建单，同一笔订单使用已保存的报价快照。
+
+App 使用支持正式银行卡报价的版本。以 `funding_card` 提交付款资料，后端签名发送给雅本。卡号、有效期和安全码不写入订单，也不用于支付请求指纹。雅本返回待验证链接时跳转，回跳后查询订单。正式银行卡接口、3DS、通知和实际扣款需在正式 MID 开通后联调。
+
 ### 正式 Apple Pay
 
 使用包含 Apple Pay 原生模块及 `merchant.com.kuaizi.remit` 付款权限的 iOS 版本。雅本将支付处理证书配置到正式 MID 并开通白标 Apple Pay 后，使用上述正式白标连接、回调、签名和 `YABAND_REMIT_PRODUCTION_BANK_CHECKOUT_ENABLED` 配置。Apple Pay 的上线参数如下。
