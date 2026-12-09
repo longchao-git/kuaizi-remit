@@ -7,6 +7,8 @@ final class YabandWhiteLabelPaymentRequest extends YabandPaymentRequest
 {
     protected const EXTRA_PAYEE_FIELDS = ['int_area_code', 'phone'];
 
+    protected const EXTRA_PAYMENT_METHODS = ['Bank Transfer'];
+
     protected function applePayTokenLimit(): int
     {
         return YabandApplePayToken::configuredLimit() ?? parent::applePayTokenLimit();

@@ -154,6 +154,10 @@ Route::middleware(['auth:sanctum', RequireMemberToken::class])->prefix('app')->g
     Route::put('/remittance/payout-account-drafts/{reference}', [MemberPayoutAccountDraftController::class, 'save'])
         ->whereUuid('reference')->middleware('throttle:20,1,remit-payout-draft-save:');
     Route::get('/remittance/orders/{reference}', [MemberOrderController::class, 'show'])->whereUuid('reference');
+    Route::get('/remittance/orders/{reference}/receipt', [MemberOrderController::class, 'receipt'])
+        ->whereUuid('reference')->middleware('throttle:12,1,remit-order-receipt:');
+    Route::get('/remittance/orders/{reference}/receipt.pdf', [MemberOrderController::class, 'downloadReceipt'])
+        ->whereUuid('reference')->middleware('throttle:12,1,remit-order-receipt:');
     Route::post('/remittance/orders/{reference}/refresh', [MemberOrderController::class, 'refresh'])
         ->whereUuid('reference')->middleware('throttle:6,1,remit-member-order-refresh:');
     Route::get('/remittance/materials', [MemberMaterialController::class, 'memberIndex']);

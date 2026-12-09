@@ -39,11 +39,13 @@ final class YabandBankCheckoutTest extends TestCase
 
     private int $queryCount = 0;
 
-    private ?int $rejection = null;
+    private int|string|null $rejection = null;
 
     private int $rejectionStatus = 200;
 
     private string $remitStatus = '4001';
+
+    private ?array $kycUser = null;
 
     private int $couponId;
 
@@ -92,16 +94,98 @@ final class YabandBankCheckoutTest extends TestCase
             $data = match (parse_url($request->url(), PHP_URL_PATH)) {
                 '/api/auth/login' => ['token' => 'fixture-token', 'expires_in' => 3600, 'expires_at' => now()->addHour()->timestamp, 'token_type' => 'Bearer'],
                 '/api/whitelable/transaction/queryExchangeRate' => ['source_currency' => 'EUR', 'target_currency' => 'CNY', 'exchange_rate' => '8.0000'],
-                '/api/kyc/query' => ['uid' => '101', 'user_status_code' => '1001', 'remit_status_code' => $this->remitStatus, 'kyc_status_code' => '5004'],
+                '/api/kyc/query' => ['uid' => '101', 'user_status_code' => '1001', 'remit_status_code' => $this->remitStatus, 'kyc_status_code' => '5004',
+                    ...($this->kycUser === null ? [] : ['user' => json_encode($this->kycUser, JSON_THROW_ON_ERROR)])],
                 '/api/whitelable/transaction/payment' => $this->simulatePayment($request),
                 '/api/whitelable/transaction/query' => $this->simulateQuery($request),
             };
-            if (is_int($data)) {
+            if (is_int($data) || is_string($data)) {
                 return Http::response(['status' => false, 'code' => $data, 'message' => 'provider detail with private data'], $this->rejectionStatus);
             }
 
             return Http::response(['status' => true, 'code' => 200, 'data' => $data]);
         });
+    }
+
+    public function test_sepa_uses_verified_kyc_iban_and_keeps_encrypted_instructions_only_for_payable_owned_order(): void
+    {
+        $this->configureProduction();
+        config([
+            'yaband_remit.sepa_checkout_enabled' => true,
+            'yaband_remit.sepa_payment_timeout_minutes' => '60',
+        ]);
+        $iban = 'DE89370400440532013000';
+        $this->kycUser = ['uid' => 101, 'bank_account' => 'de89 3704 0044 0532 0130 00', 'first_name' => 'Fixture', 'last_name' => 'Member'];
+        $this->paymentResponseOverrides = ['url' => null];
+        $quote = $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'payment_method' => 'sepa'])
+            ->assertOk()->assertJsonPath('data.bank_recipient_at_checkout', true)
+            ->assertJsonPath('data.total_payable_minor', 10500)->json('data.record_no');
+        $checkout = $this->checkout($quote);
+        $reference = $this->postJson('/app/remittance/orders', $checkout)->assertOk()
+            ->assertJsonPath('data.payment_url', null)->assertJsonMissingPath('data.sepa_transfer')->json('data.reference');
+        $this->assertSame('Bank Transfer', $this->payment['sub_pay_method']);
+        $this->assertSame('60', $this->payment['timeout']);
+        $this->assertSame('100.00', $this->payment['amount']);
+        $this->assertStringNotContainsString($iban, json_encode($this->payment, JSON_THROW_ON_ERROR));
+        $this->assertArrayNotHasKey('cardinfo', $this->payment);
+        $this->assertArrayNotHasKey('sepa_account', app(YabandRemitMemberRepository::class)->findFor($this->memberId)->statuses);
+        $this->assertStringNotContainsString($iban, RemittanceOrder::query()->sole()->getRawOriginal('sepa_transfer'));
+
+        $path = '/app/remittance/orders/'.$reference;
+        $transfer = ['beneficiary' => 'Fixture Member', 'iban' => $iban, 'amount_minor' => 10500];
+        $this->getJson($path)->assertOk()->assertJsonPath('data.sepa_transfer', $transfer)
+            ->assertJsonPath('data.status_label', '待确认付款');
+        $this->getJson('/app/remittance/orders')->assertOk()->assertJsonMissingPath('data.list.0.sepa_transfer');
+        $this->getJson('/app/kyc/status')->assertOk()->assertJsonMissingPath('data.sepa_account');
+        $this->postJson('/app/remittance/orders', $checkout)->assertOk()->assertJsonPath('data.reference', $reference);
+        $this->assertSame(1, $this->paymentCount);
+
+        $this->travel(6)->minutes();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.sepa_transfer', $transfer);
+        $other = User::factory()->create();
+        $token = $other->createToken('member')->plainTextToken;
+        $this->app['auth']->forgetGuards();
+        $this->getJson($path, ['Authorization' => 'Bearer '.$token])->assertNotFound();
+
+        $this->app['auth']->forgetGuards();
+        $this->travel(59)->minutes();
+        $this->getJson($path)->assertOk()->assertJsonMissingPath('data.sepa_transfer');
+    }
+
+    public function test_sepa_requires_configured_timeout_and_valid_kyc_beneficiary_and_iban_before_sending_payment(): void
+    {
+        config(['yaband_remit.sepa_checkout_enabled' => true]);
+        $input = [...self::QUOTE, 'payment_method' => 'sepa'];
+        $this->postJson('/app/remittance/quotes', $input)->assertOk()->assertJsonPath('data.can_submit', false);
+        config(['yaband_remit.sepa_payment_timeout_minutes' => 60]);
+        $quote = $this->postJson('/app/remittance/quotes', $input)->assertOk()->assertJsonPath('data.can_submit', true)->json('data.record_no');
+        $path = '/app/remittance/orders';
+        $this->postJson($path, $this->checkout($quote))->assertConflict();
+        $this->kycUser = ['uid' => 101, 'bank_account' => 'DE89370400440532013001', 'first_name' => 'Fixture', 'last_name' => 'Member'];
+        $this->postJson($path, $this->checkout($quote))->assertConflict();
+        $this->kycUser = ['uid' => 101, 'bank_account' => 'DE89370400440532013000'];
+        $this->postJson($path, $this->checkout($quote))->assertConflict();
+        $this->kycUser = ['uid' => 102, 'bank_account' => 'DE89370400440532013000'];
+        $this->postJson($path, $this->checkout($quote))->assertStatus(502);
+        $this->assertSame(0, $this->paymentCount);
+        $this->assertDatabaseCount('remittance_orders', 0);
+    }
+
+    public function test_yaband_limit_rejection_releases_coupon_and_returns_specific_safe_message(): void
+    {
+        $quote = $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'coupon_id' => $this->couponId])
+            ->assertOk()->json('data.record_no');
+        $this->rejection = '-5003';
+        $this->postJson('/app/remittance/orders', $this->checkout($quote))->assertUnprocessable()
+            ->assertJsonPath('msg', '本次汇款超过账户限额。请返回重新报价。')
+            ->assertDontSee('provider detail with private data');
+        $order = RemittanceOrder::query()->sole();
+        $this->assertSame('06', $order->income_code);
+        $this->assertNull($order->provider_trade_id);
+        $this->assertNull($order->payment_url);
+        $this->postJson('/app/remittance/orders', $this->checkout($quote))->assertConflict();
+        $this->assertSame(1, $this->paymentCount);
+        $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'coupon_id' => $this->couponId])->assertOk();
     }
 
     public function test_server_quote_and_member_bank_details_are_sent_to_white_label_once(): void
@@ -738,7 +822,7 @@ final class YabandBankCheckoutTest extends TestCase
         }
     }
 
-    private function simulatePayment(Request $request): array|int
+    private function simulatePayment(Request $request): array|int|string
     {
         $this->paymentCount++;
         $this->payment = $request['data'];

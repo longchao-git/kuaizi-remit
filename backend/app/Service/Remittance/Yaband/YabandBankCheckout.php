@@ -11,7 +11,7 @@ final class YabandBankCheckout
 
     public const PAYMENT_TIMEOUT_MINUTES = 5;
 
-    private const PROVIDER_METHODS = ['ideal' => 'iDEAL', 'card' => 'Card', 'applePay' => 'Apple Pay'];
+    private const PROVIDER_METHODS = ['ideal' => 'iDEAL', 'card' => 'Card', 'applePay' => 'Apple Pay', 'sepa' => 'Bank Transfer'];
 
     /** 按报价所在环境检查当前商户支持的付款方式。 */
     public static function supports(string $scope, string $method, bool $sandbox): bool
@@ -21,6 +21,7 @@ final class YabandBankCheckout
                 self::METHOD => self::idealFee($scope, false) !== null,
                 'card' => self::productionCardFee($scope) !== null,
                 'applePay' => self::productionApplePayFee($scope) !== null,
+                'sepa' => self::productionEnabled($scope) && YabandSepaBankTransfer::isEnabled(),
                 default => false,
             };
         }
@@ -29,6 +30,7 @@ final class YabandBankCheckout
             self::METHOD => true,
             'card' => config('yaband_remit.sandbox_card_checkout_enabled') === true,
             'applePay' => config('yaband_remit.sandbox_apple_pay_checkout_enabled') === true && YabandApplePayToken::isConfigured(),
+            'sepa' => YabandSepaBankTransfer::isEnabled(),
             default => false,
         };
     }
@@ -137,7 +139,7 @@ final class YabandBankCheckout
             'white_label' => true,
             'fields' => [
                 'description' => 'Kuaizi Remit',
-                'timeout' => (string) self::PAYMENT_TIMEOUT_MINUTES,
+                'timeout' => (string) ($quote['sepa_payment_timeout_minutes'] ?? self::PAYMENT_TIMEOUT_MINUTES),
                 'sub_pay_method' => self::PROVIDER_METHODS[$method],
                 ...$credentials,
                 'customer_fee' => $this->decimal($quote['base_fee_minor'] + $quote['channel_fee_minor']),

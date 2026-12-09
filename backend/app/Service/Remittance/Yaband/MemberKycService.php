@@ -28,9 +28,10 @@ final class MemberKycService
         private MemberClosureRepository $closures,
     ) {}
 
-    public function status(User $member): Result
+    /** SEPA 建单可取得同一次查询的专属账号，会员认证接口仍返回认证状态。 */
+    public function status(User $member, bool $includeSepaAccount = false): Result
     {
-        return $this->withMemberLock($member, function (string $scope, RemittanceChannel $channel) use ($member): Result {
+        return $this->withMemberLock($member, function (string $scope, RemittanceChannel $channel) use ($member, $includeSepaAccount): Result {
             $link = $this->members->findFor((int) $member->getKey());
             if ($link !== null && $this->channels->storedScope($link->channel_scope) !== $scope) {
                 return Result::fail('当前渠道与原身份绑定不一致', 409);
@@ -40,10 +41,16 @@ final class MemberKycService
                     ...(RemittanceChannels::isSimulated($scope) ? ['simulated' => true] : [])]);
             }
 
-            $status = $channel->queryKyc((string) Str::uuid(), $link->uid);
+            $requestId = (string) Str::uuid();
+            $status = $includeSepaAccount && $channel instanceof YabandRemitClient
+                ? $channel->queryKyc($requestId, $link->uid, includeSepaAccount: true)
+                : $channel->queryKyc($requestId, $link->uid);
+            $sepaAccount = $status['sepa_account'] ?? null;
+            unset($status['sepa_account']);
             $this->syncState($link, $status);
 
             return Result::success(['registered' => true, 'server_date' => now()->toDateString(), ...$status,
+                ...($sepaAccount === null ? [] : ['sepa_account' => $sepaAccount]),
                 ...(RemittanceChannels::isSimulated($scope) ? ['simulated' => true] : [])]);
         });
     }

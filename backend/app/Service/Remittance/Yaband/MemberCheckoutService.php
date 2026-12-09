@@ -81,6 +81,7 @@ final class MemberCheckoutService
         $method = $snapshot['payment_method'] ?? '';
         $cardPayment = $bankCheckout && $method === 'card';
         $applePay = $bankCheckout && $method === 'applePay';
+        $sepaPayment = $bankCheckout && $method === 'sepa';
         try {
             $scope = $this->channels->storedScope($quote->channel_scope);
             if ($scope !== $this->channels->memberScope($member)) {
@@ -154,15 +155,23 @@ final class MemberCheckoutService
                 return Result::fail('请先完成身份认证并开通汇款', 409);
             }
             // 新支付及结果未知的重试须查询当前资格；已有交易的幂等读取不重新创建支付。
+            $sepaTransfer = null;
             if ($order?->provider_trade_id === null) {
-                $status = $this->kyc->status($member);
+                $status = $this->kyc->status($member, includeSepaAccount: $sepaPayment);
                 if ($status->isFail()) {
                     return $status;
+                }
+                $sepaAccount = $status->getData()['sepa_account'] ?? null;
+                if ($sepaAccount !== null) {
+                    $sepaTransfer = [...$sepaAccount, 'amount_minor' => $snapshot['total_payable_minor']];
                 }
                 $link = $this->members->findFor((int) $member->id);
             }
             if ($link?->uid === null || ! ($link->statuses['kyc_passed'] ?? false) || ! ($link->statuses['remittance_enabled'] ?? false)) {
                 return Result::fail('请先完成身份认证并开通汇款', 409);
+            }
+            if ($sepaPayment && $order?->provider_trade_id === null && $sepaTransfer === null) {
+                return Result::fail('暂未取得可用的 SEPA 转账账号，请稍后重试或更换付款方式', 409);
             }
             if ($this->quoteExpired($snapshot)) {
                 return Result::fail('锁汇已过期，请重新报价', 409);
@@ -240,7 +249,7 @@ final class MemberCheckoutService
                 ], $order->white_label);
             } catch (YabandException $error) {
                 if ($bankCheckout && $error->explicitRejection && $error->upstreamPath === '/api/whitelable/transaction/payment'
-                    && in_array($error->upstreamCode, [-1002, -1040, -1041], true)) {
+                    && in_array($error->upstreamCode, [-1002, -1040, -1041, -5003], true)) {
                     $this->database->transaction(function () use ($order): void {
                         $this->orders->saveProviderState($order, '06', '01', '00');
                         $this->coupons->syncOrder($order->reference, '06', '00');
@@ -271,7 +280,12 @@ final class MemberCheckoutService
 
                 return Result::fail('雅本支付响应与本地订单不匹配，请查询处理结果', 502);
             }
-            if (RemittanceChannels::isSimulated($scope)
+            if ($sepaPayment && $this->canPay($result) && $this->canPay($confirmed)) {
+                $this->orders->savePayment($order, $trade, null, $sepaTransfer);
+
+                return $this->success($order);
+            }
+            if ($sepaPayment || RemittanceChannels::isSimulated($scope)
                 || ! is_string($url) || strlen($url) > 2048 || ! filter_var($url, FILTER_VALIDATE_URL)
                 || parse_url($url, PHP_URL_SCHEME) !== 'https' || parse_url($url, PHP_URL_USER) !== null) {
                 $url = null;
@@ -280,11 +294,16 @@ final class MemberCheckoutService
             if ($noPayableLink || $applePay) {
                 // 已核对的交易编号可用于后续查单，未确认可支付时不保存付款链接。
                 $this->orders->savePayment($order, $trade, $noPayableLink ? null : $url);
-                if ($cardPayment || $applePay) {
-                    // 卡或钱包支付可以直接返回交易号。通过查单更新状态，单凭建单响应不能确认付款。
+                if ($cardPayment || $applePay || $sepaPayment) {
+                    // 通过查单更新状态，单凭建单响应不能确认付款。
                     $status = $this->orderStatus->refresh($order->reference);
                     if ($status->isSuccess()) {
-                        return $this->success($order->refresh());
+                        $order->refresh();
+                        if ($sepaPayment && in_array($order->income_code, ['02', '03'], true) && $order->refund_code === '00') {
+                            $this->orders->savePayment($order, $trade, null, $sepaTransfer);
+                        }
+
+                        return $this->success($order);
                     }
                 }
 

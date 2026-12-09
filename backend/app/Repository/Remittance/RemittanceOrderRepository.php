@@ -231,9 +231,12 @@ final class RemittanceOrderRepository extends AbstractRepository
         return $this->query()->where(fn ($query) => $query->whereNull('channel_scope')->orWhere('channel_scope', '!=', RemittanceChannels::TEST_SMS));
     }
 
-    public function savePayment(RemittanceOrder $order, string $trade, ?string $url): void
+    public function savePayment(RemittanceOrder $order, string $trade, ?string $url, ?array $sepaTransfer = null): void
     {
-        $order->forceFill(['provider_trade_id' => $trade, 'payment_url' => $url])->saveOrFail();
+        $order->forceFill([
+            'provider_trade_id' => $trade, 'payment_url' => $url,
+            ...($sepaTransfer === null ? [] : ['sepa_transfer' => $sepaTransfer]),
+        ])->saveOrFail();
     }
 
     /** 本笔报价在实际请求发送前过期，只记录本地终态。 */

@@ -23,6 +23,66 @@ final class RemittanceOrderTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_only_owner_can_view_and_download_receipt_for_current_verified_payout(): void
+    {
+        $member = User::factory()->create();
+        $other = User::factory()->create();
+        $order = $this->seedOrder($member, [
+            'income_code' => '00', 'outgoing_code' => '05', 'provider_checked_at' => now(),
+            'quote_snapshot' => json_encode([
+                'payment_method' => 'sepa', 'payout_method' => 'bank', 'base_fee_minor' => 500,
+                'discount_minor' => 150, 'channel_fee_minor' => 90, 'total_payable_minor' => 10440,
+                'rate_ten_thousandths' => 79200, 'payout_minor' => 79200, 'account' => 'private-account',
+            ], JSON_THROW_ON_ERROR),
+            'provider_rates' => json_encode(['payee_exchange_rate' => '7.9100', 'buy_exchange_rate' => '8.0000'], JSON_THROW_ON_ERROR),
+        ]);
+        $path = '/app/remittance/orders/'.$order;
+        $this->getJson($path.'/receipt')->assertUnauthorized();
+        $this->getJson($path.'/receipt.pdf')->assertUnauthorized();
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($other->createToken('member')->plainTextToken);
+        $this->getJson($path.'/receipt')->assertNotFound();
+        $this->getJson($path.'/receipt.pdf')->assertNotFound();
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($member->createToken('member')->plainTextToken);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.can_view_receipt', true);
+        $view = $this->getJson($path.'/receipt')->assertOk()
+            ->assertJsonPath('data.reference', $order)->assertJsonPath('data.title', '筷子闪汇汇款凭证')
+            ->assertJsonPath('data.status', '已下发')->assertJsonPath('data.fields.汇款金额', 'EUR 100.00')
+            ->assertJsonPath('data.fields.合计应付', 'EUR 104.40')->assertJsonPath('data.fields.使用汇率', '1 EUR = 7.9100 CNY')
+            ->assertJsonMissingPath('data.fields.实际到账时间')->assertDontSee('private-account')->assertDontSee('8.0000');
+        $this->assertStringContainsString('no-store', $view->headers->get('Cache-Control'));
+        $pdf = $this->get($path.'/receipt.pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertDownload('kuaizi-remit-'.$order.'.pdf');
+        $this->assertStringContainsString('no-store', $pdf->headers->get('Cache-Control'));
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+
+        DB::table('remittance_orders')->where('reference', $order)->update(['refund_code' => '04']);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.can_view_receipt', false);
+        $this->getJson($path.'/receipt')->assertConflict();
+        $this->getJson($path.'/receipt.pdf')->assertConflict();
+    }
+
+    public function test_receipt_rejects_unverified_pending_and_simulated_orders(): void
+    {
+        $member = User::factory()->create();
+        $this->withToken($member->createToken('member')->plainTextToken);
+        $cases = [
+            ['income_code' => '00', 'outgoing_code' => '05'],
+            ['income_code' => '02', 'outgoing_code' => '01', 'provider_checked_at' => now()],
+            ['income_code' => '00', 'outgoing_code' => '05', 'provider_checked_at' => now(), 'channel_scope' => RemittanceChannels::LOCAL],
+        ];
+        foreach ($cases as $attributes) {
+            $reference = $this->seedOrder($member, $attributes);
+            $path = '/app/remittance/orders/'.$reference;
+            $this->getJson($path)->assertOk()->assertJsonPath('data.can_view_receipt', false);
+            $this->getJson($path.'/receipt')->assertConflict();
+            $this->getJson($path.'/receipt.pdf')->assertConflict();
+        }
+    }
+
     public function test_account_download_only_contains_owned_order_records_and_safe_profile_fields(): void
     {
         $member = User::factory()->create(['name' => '测试会员']);

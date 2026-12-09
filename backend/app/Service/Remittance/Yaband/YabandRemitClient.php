@@ -51,13 +51,17 @@ final class YabandRemitClient implements RemittanceChannel
         return $url;
     }
 
-    /** 核对各处已返回的用户编号，只提取认证状态，不返回身份原文。 */
-    public function queryKyc(string $requestId, string $uid): array
+    /** 核对用户编号并提取认证状态。SEPA 建单时另提取经核对的 IBAN 和户名。 */
+    public function queryKyc(string $requestId, string $uid, bool $includeSepaAccount = false): array
     {
         $data = $this->send('/api/kyc/query', $this->kycUser($requestId, $uid));
-        $this->assertResponseUser($data, $uid, '雅本 KYC 响应的用户编号不匹配。', requireUid: true);
+        $user = $this->assertResponseUser($data, $uid, '雅本 KYC 响应的用户编号不匹配。', requireUid: true);
+        $status = YabandKycStatus::fromQuery($data);
+        if ($includeSepaAccount && $status['kyc_passed'] && $status['remittance_enabled'] && isset($user['uid'])) {
+            $status['sepa_account'] = YabandSepaBankTransfer::instructions($user);
+        }
 
-        return YabandKycStatus::fromQuery($data);
+        return $status;
     }
 
     /** 提交资料后先核对响应归属，拒绝其他会员或格式错误的结果。 */
@@ -194,7 +198,7 @@ final class YabandRemitClient implements RemittanceChannel
     }
 
     /** 核对实际出现的顶层及嵌套UID，兼容供应商保留为JSON字符串的user。 */
-    private function assertResponseUser(array $data, string $uid, string $message, bool $requireUid = false): void
+    private function assertResponseUser(array $data, string $uid, string $message, bool $requireUid = false): ?array
     {
         if ($requireUid || array_key_exists('uid', $data)) {
             $this->assertUid($data['uid'] ?? null, $uid, $message);
@@ -206,6 +210,8 @@ final class YabandRemitClient implements RemittanceChannel
         if (is_array($user) && array_key_exists('uid', $user)) {
             $this->assertUid($user['uid'], $uid, $message);
         }
+
+        return is_array($user) ? $user : null;
     }
 
     /** 不强制转换数组、浮点或布尔值，避免PHP异常或将错误编号误认成会员。 */

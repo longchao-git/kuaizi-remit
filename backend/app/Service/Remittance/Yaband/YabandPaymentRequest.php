@@ -14,6 +14,8 @@ abstract class YabandPaymentRequest
 
     private const PAYMENT_METHODS = ['token', 'Card', 'Google Pay', 'Apple Pay', 'iDEAL', 'Bancontact', 'Blik', 'EPS', 'Bizum'];
 
+    protected const EXTRA_PAYMENT_METHODS = [];
+
     protected const EXTRA_PAYEE_FIELDS = [];
 
     protected function applePayTokenLimit(): int
@@ -48,7 +50,7 @@ abstract class YabandPaymentRequest
         if (! preg_match('/\A[0-9]{1,4}\z/', $data['timeout']) || (int) $data['timeout'] < 1 || (int) $data['timeout'] > 1440) {
             $this->invalid('timeout');
         }
-        if (! in_array($data['sub_pay_method'], self::PAYMENT_METHODS, true)) {
+        if (! in_array($data['sub_pay_method'], [...self::PAYMENT_METHODS, ...static::EXTRA_PAYMENT_METHODS], true)) {
             $this->invalid('sub_pay_method');
         }
         $this->decimal($data, 'amount', positive: true);

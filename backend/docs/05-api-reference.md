@@ -252,6 +252,12 @@
 - `refund_code = '00'`
 - `quote_snapshot.expires_at > now`
 
+### 电子回单
+
+本人订单详情通过 `can_view_receipt` 声明入口是否可用。`GET /app/remittance/orders/{reference}/receipt` 返回 `reference`、`title`、`status` 和按显示顺序排列的 `fields`。`GET /app/remittance/orders/{reference}/receipt.pdf` 以附件返回内容一致的 PDF。两条路由共用 12 次/分钟限流，要求会员会话。订单不存在或不属于当前会员时返回 404，当前状态无法出具回单时返回 409。
+
+回单要求订单已由雅本确认下发、入账成功且无退款。字段来自已核实状态与订单快照。状态确认时间对应最近的订单状态核对时间。
+
 ### POST `/app/remittance/orders`
 
 限流：10/分钟。
@@ -269,6 +275,8 @@
 白标借记卡或信用卡付款报价同时提交 `funding_card`，包含 `card_holder`、`card_number`、`expiration_month`、`expiration_year` 和 `cvc`。正式与沙箱的启用配置相互独立。付款卡资料只随本次签名请求发送。回跳后从订单查询结果读取入账状态。
 
 成功响应包含 `reference`、可空的 `payment_url` 和 `income_code`。Apple Pay 以核实后的 `income_code=00` 确认入账成功。
+
+SEPA 使用 `payment_method=sepa` 的有效报价、本人 `bank_recipient` 和用途声明建单。成功建单后从订单详情读取 `sepa_transfer`，包括 `beneficiary`、`iban` 和欧分单位的 `amount_minor`。字段仅在本人订单待付款、无退款且未超时的时候返回。雅本限额拒绝以 HTTP 422 返回明确的错误提示。
 
 ### POST `/app/remittance/orders/{reference}/refresh`
 

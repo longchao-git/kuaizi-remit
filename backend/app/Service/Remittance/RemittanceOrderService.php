@@ -82,6 +82,20 @@ final class RemittanceOrderService
         ]);
     }
 
+    /** 按办单会员及同一订单的当前状态判断是否提供电子回单。 */
+    public function receipt(string $reference, int $member, ?string $simulationScope = null): Result
+    {
+        $order = $this->memberOrder(strtolower($reference), $member, $simulationScope);
+        if ($order === null) {
+            return Result::fail('订单不存在', 404);
+        }
+        if (! RemittanceOrderReceipt::available($order)) {
+            return Result::fail('当前订单状态暂不提供电子回单', 409);
+        }
+
+        return Result::success(RemittanceOrderReceipt::present($order));
+    }
+
     /** 先校验会员归属再访问上游，刷新后重新生成会员视图，不能返回员工字段。 */
     public function refreshForMember(string $reference, int $member, ?string $simulationScope = null, ?string $step = null): Result
     {
@@ -321,6 +335,9 @@ final class RemittanceOrderService
             'payout_method' => $order->quote_snapshot['payout_method'] ?? null,
         ];
         $interactiveSimulation = $this->channels->usesInteractiveSimulation($order->channel_scope);
+        if ($paymentDetails && ! $staff) {
+            $result['can_view_receipt'] = RemittanceOrderReceipt::available($order);
+        }
         if ($paymentDetails && ($order->channel_scope === RemittanceChannels::TEST_SMS || $interactiveSimulation)) {
             $result['can_simulate'] = $interactiveSimulation;
         }
@@ -342,13 +359,17 @@ final class RemittanceOrderService
                 'channel_fee_minor', 'total_payable_minor', 'eta',
             ]));
             if ($paymentDetails) {
-                // 雅本沙箱的支付超时从建单起算，沿用订单已有的创建时间。
+                // 白标支付超时从建单起算。SEPA 使用报价保存的单笔时限。
                 $paymentExpiresAt = $order->usesBankRecipientAtCheckout()
-                    ? $order->created_at->timestamp + YabandBankCheckout::PAYMENT_TIMEOUT_MINUTES * 60
+                    ? $order->created_at->timestamp + ($order->quote_snapshot['sepa_payment_timeout_minutes'] ?? YabandBankCheckout::PAYMENT_TIMEOUT_MINUTES) * 60
                     : ($order->quote_snapshot['expires_at'] ?? 0);
-                $result['payment_url'] = ! $simulated && in_array($order->income_code, ['02', '03'], true)
-                    && $order->refund_code === '00' && $paymentExpiresAt > now()->timestamp
-                    ? $order->payment_url : null;
+                $payable = ! $simulated && in_array($order->income_code, ['02', '03'], true)
+                    && $order->refund_code === '00' && $paymentExpiresAt > now()->timestamp;
+                $result['payment_url'] = $payable ? $order->payment_url : null;
+                if ($payable && ! $staff && $order->provider_trade_id !== null && $result['payment_method'] === 'sepa'
+                    && $order->getRawOriginal('sepa_transfer') !== null) {
+                    $result['sepa_transfer'] = $order->sepa_transfer;
+                }
             }
         }
 

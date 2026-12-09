@@ -6,12 +6,14 @@ use App\Common\ResponseResult;
 use App\Common\Result;
 use App\Controller\AbstractController;
 use App\Service\Remittance\RemittanceChannels;
+use App\Service\Remittance\RemittanceOrderReceiptPdf;
 use App\Service\Remittance\RemittanceOrderService;
 use App\Service\Remittance\Yaband\MemberCheckoutService;
 use App\Service\Remittance\Yaband\YabandApplePayToken;
 use App\Service\System\TestSmsLogin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 final class MemberOrderController extends AbstractController
 {
@@ -47,6 +49,31 @@ final class MemberOrderController extends AbstractController
         $result = $this->orders->details($reference, (int) $request->user()->getKey(), $this->simulationScope($request));
 
         return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, 404);
+    }
+
+    public function receipt(Request $request, string $reference): JsonResponse
+    {
+        $result = $this->orders->receipt($reference, (int) $request->user()->getKey(), $this->simulationScope($request));
+
+        return ResponseResult::json($result, $result->isSuccess() ? 200 : $result->getCode())
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function downloadReceipt(Request $request, string $reference, RemittanceOrderReceiptPdf $pdf): Response|JsonResponse
+    {
+        $result = $this->orders->receipt($reference, (int) $request->user()->getKey(), $this->simulationScope($request));
+        if ($result->isFail()) {
+            return ResponseResult::json($result, $result->getCode())->header('Cache-Control', 'private, no-store');
+        }
+
+        $receipt = $result->getData();
+
+        return response($pdf->render($receipt), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="kuaizi-remit-'.$receipt['reference'].'.pdf"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function checkout(Request $request, MemberCheckoutService $checkout): JsonResponse

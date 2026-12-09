@@ -3,6 +3,7 @@
 namespace App\Model\Remittance;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -19,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $payment_request_id
  * @property string|null $payment_request_hash
  * @property string|null $payment_url
+ * @property array|null $sepa_transfer
  * @property bool $white_label
  * @property int $principal_minor
  * @property string $income_code
@@ -30,6 +32,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable(['quote_reference', 'reference', 'member_id', 'white_label', 'quote_snapshot', 'principal_minor', 'payment_request_id',
     'payment_request_hash', 'income_code', 'outgoing_code', 'refund_code', 'channel_scope'])]
+#[Hidden(['sepa_transfer'])]
 final class RemittanceOrder extends Model
 {
     protected $table = 'remittance_orders';
@@ -45,7 +48,8 @@ final class RemittanceOrder extends Model
     public function checkoutAwaitingConfirmation(): bool
     {
         return $this->usesBankRecipientAtCheckout()
-            && $this->income_code === '02' && $this->payment_url === null && $this->provider_checked_at === null;
+            && $this->income_code === '02' && $this->payment_url === null && $this->provider_checked_at === null
+            && $this->getRawOriginal('sepa_transfer') === null;
     }
 
     protected function casts(): array
@@ -57,6 +61,7 @@ final class RemittanceOrder extends Model
             'provider_sync_attempted_at' => 'datetime',
             'quote_snapshot' => 'array',
             'payment_url' => 'encrypted',
+            'sepa_transfer' => 'encrypted:array',
             'declaration' => 'encrypted:array',
             'simulation_recipient' => 'encrypted:array',
             'provider_rates' => 'array',

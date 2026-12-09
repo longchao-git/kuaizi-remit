@@ -67,6 +67,9 @@ final class YabandFailureMessage
             }
         }
         if ($payment) {
+            if ($path === '/api/whitelable/transaction/payment' && $error->upstreamCode === -5003) {
+                return '本次汇款超过账户限额';
+            }
             $message = match ($error->upstreamCode) {
                 -1040 => '当前支付方式不受支持，请联系客服核实',
                 -1041 => '付款请求未获受理，请联系客服核实后再操作',

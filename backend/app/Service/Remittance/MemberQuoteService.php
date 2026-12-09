@@ -15,6 +15,7 @@ use App\Repository\Remittance\RemittanceRuleRepository;
 use App\Service\Remittance\Yaband\YabandBankCheckout;
 use App\Service\Remittance\Yaband\YabandException;
 use App\Service\Remittance\Yaband\YabandReferenceRateService;
+use App\Service\Remittance\Yaband\YabandSepaBankTransfer;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 
@@ -131,6 +132,7 @@ final class MemberQuoteService
             ...($bankCheckout ? [
                 'bank_recipient_at_checkout' => true,
                 'expires_at' => $referenceRate['observed_at'] + YabandBankCheckout::QUOTE_LIFETIME_SECONDS,
+                ...($input['payment_method'] === 'sepa' ? ['sepa_payment_timeout_minutes' => YabandSepaBankTransfer::timeoutMinutes()] : []),
             ] : []),
             ...($bankCheckout && $sandbox ? ['sandbox_bank_recipient' => true] : []),
         ], $scope);
