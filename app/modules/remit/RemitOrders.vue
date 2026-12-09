@@ -1,6 +1,8 @@
 <template>
   <view class="order-page">
-    <RemitRefreshScroll v-if="detail || detailOnly" :key="detail?.reference" :refresh="reload">
+    <RemitOrderReceipt v-if="receiptOpen && detail" :key="detail.reference" :reference="detail.reference"
+      @expired="emit('expired')" @unavailable="disableReceipt" />
+    <RemitRefreshScroll v-else-if="detail || detailOnly" :key="detail?.reference" :refresh="reload">
       <view class="body order-list remit-scroll-body" :class="{ 'figma-order-page': usesFigmaSurface }">
         <text v-if="error" class="description offer" role="alert">{{ error }}</text>
         <view v-if="detail" class="order-detail" :class="{ 'standard-detail': standardDetail }">
@@ -78,7 +80,8 @@
             </text>
             <view class="order-actions progress-actions">
               <button v-if="!readOnly" class="primary" @tap="$emit('remit')">再次汇款</button>
-              <button class="secondary" @tap="showSentResult = false">查看订单详情</button>
+              <button v-if="canViewReceipt" class="secondary" :disabled="busy" @tap="receiptOpen = true">查看电子回单</button>
+              <button v-else class="secondary" @tap="showSentResult = false">查看订单详情</button>
             </view>
           </template>
           <template v-else>
@@ -97,8 +100,36 @@
               </text>
               <text class="order-meta">{{ detail.quote ? '报价到账金额' : '汇款本金' }}</text>
             </view>
+            <view v-if="sepaTransfer" class="card order-breakdown sepa-instructions">
+              <text class="sepa-title">SEPA 转账信息</text>
+              <view class="line"><text>应付金额</text><text>€{{ formatAmount(sepaTransfer.amount_minor) }}</text></view>
+              <view class="line"><text>收款户名</text><text>{{ sepaTransfer.beneficiary }}</text></view>
+              <view class="sepa-field">
+                <view class="line">
+                  <text>IBAN</text>
+                  <button class="inline-action accent" aria-label="复制 IBAN" @tap="copyTransferField(sepaTransfer.iban)">复制</button>
+                </view>
+                <text class="sepa-value">{{ sepaTransfer.iban.match(/.{1,4}/g)?.join(' ') }}</text>
+              </view>
+              <view v-if="sepaTransfer.reference" class="sepa-field">
+                <view class="line">
+                  <text>付款附言</text>
+                  <button class="inline-action accent" aria-label="复制付款附言" @tap="copyTransferField(sepaTransfer.reference)">复制</button>
+                </view>
+                <text class="sepa-value">{{ sepaTransfer.reference }}</text>
+              </view>
+            </view>
             <view v-if="refundStatus" class="card order-breakdown">
               <view class="line"><text>原订单号</text><text>{{ detail.reference }}</text></view>
+              <view v-if="detail.refund_details?.refund_amount_minor != null" class="line">
+                <text>退款金额</text><text>€{{ formatAmount(detail.refund_details.refund_amount_minor) }}</text>
+              </view>
+              <view v-if="detail.refund_details?.refund_completed_at" class="line">
+                <text>退款完成时间</text><text>{{ formatRemitTimestamp(detail.refund_details.refund_completed_at) }}</text>
+              </view>
+              <view v-if="detail.refund_details?.refund_reference" class="line">
+                <text>退款追踪号</text><text class="sepa-value">{{ detail.refund_details.refund_reference }}</text>
+              </view>
               <view class="line"><text>下单时间</text><text>{{ formatRemitTimestamp(detail.created_at) }}</text></view>
               <view v-if="detail.provider_checked_at" class="line">
                 <text>状态更新时间</text><text>{{ formatRemitTimestamp(detail.provider_checked_at) }}</text>
@@ -135,6 +166,7 @@
               <button v-if="orderStage === 'sent'" class="inline-action accent" :disabled="busy" @tap="showSentResult = !showSentResult">
                 查看汇款结果
               </button>
+              <button v-if="canViewReceipt" class="secondary" :disabled="busy" @tap="receiptOpen = true">查看电子回单</button>
               <view v-if="!readOnly" class="line order-action-pair">
                 <button class="secondary" @tap="$emit('support', detail.reference)">联系筷子闪汇客服</button>
                 <button v-if="!refundStatus && detail.status_label === '已下发'" class="primary" :disabled="busy" @tap="$emit('remit')">
@@ -143,26 +175,6 @@
               </view>
             </view>
           </template>
-          <view v-if="sepaTransfer" class="card order-breakdown sepa-instructions">
-            <text class="sepa-title">SEPA 转账信息</text>
-            <view class="line"><text>应付金额</text><text>€{{ formatAmount(sepaTransfer.amount_minor) }}</text></view>
-            <view class="line"><text>收款方</text><text>{{ sepaTransfer.beneficiary }}</text></view>
-            <view class="sepa-field">
-              <view class="line">
-                <text>IBAN</text>
-                <button class="inline-action accent" aria-label="复制 IBAN" @tap="copyTransferField(sepaTransfer.iban)">复制</button>
-              </view>
-              <text class="sepa-value">{{ sepaTransfer.iban }}</text>
-            </view>
-            <view class="sepa-field">
-              <view class="line">
-                <text>付款附言</text>
-                <button class="inline-action accent" aria-label="复制付款附言" @tap="copyTransferField(sepaTransfer.reference)">复制</button>
-              </view>
-              <text class="sepa-value">{{ sepaTransfer.reference }}</text>
-            </view>
-            <text>转账时请填写上方附言，以便核对付款。</text>
-          </view>
           <view v-if="paymentLabel(detail) || payoutLabel(detail)" class="card order-breakdown">
             <view v-if="paymentLabel(detail)" class="line"><text>付款方式</text><text>{{ paymentLabel(detail) }}</text></view>
             <view v-if="payoutLabel(detail)" class="line"><text>到账方式</text><text>{{ payoutLabel(detail) }}</text></view>
@@ -244,6 +256,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import RemitEmptyState from './RemitEmptyState.vue';
 import ChoiceSheet from '@/components/choice-sheet/ChoiceSheet.vue';
 import RemitRefreshScroll from './RemitRefreshScroll.vue';
+import RemitOrderReceipt from './RemitOrderReceipt.vue';
 import { useRemitLoading } from './useRemitLoading';
 import request, { UnauthorizedError } from '@/request/http';
 import { getErrorMessage } from '@/shared/utils/error';
@@ -266,16 +279,18 @@ interface Order {
     channel_fee_minor?: number;
   };
   payment_url?: string | null;
-  sepa_transfer?: { beneficiary: string; iban: string; reference: string; amount_minor: number } | null;
+  sepa_transfer?: { beneficiary: string; iban: string; reference?: string; amount_minor: number } | null;
   payment_method?: string | null;
   payout_method?: string | null;
   simulation_recipient_label?: string;
   provider_rates?: { payee_exchange_rate?: string };
   material_reference?: string | null;
   can_refresh?: boolean;
+  can_view_receipt?: boolean;
   income_code?: string;
   outgoing_code?: string;
   refund_code?: string;
+  refund_details?: { refund_amount_minor?: number; refund_completed_at?: string; refund_reference?: string };
 }
 
 function paymentLabel(order: Order): string | undefined {
@@ -329,6 +344,8 @@ type OrderFilter = (typeof filters)[number]['value'];
 const selectedFilter = ref<OrderFilter>('all');
 const items = ref<Order[]>([]);
 const detail = ref<Order>();
+const receiptOpen = ref(false);
+const canViewReceipt = computed(() => !props.readOnly && detail.value?.can_view_receipt === true);
 const sepaTransfer = computed(() => {
   const order = detail.value;
   const transfer = order?.sepa_transfer;
@@ -338,7 +355,6 @@ const sepaTransfer = computed(() => {
   }
   if (!transfer || typeof transfer.beneficiary !== 'string' || !transfer.beneficiary.trim()
     || typeof transfer.iban !== 'string' || !/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(transfer.iban)
-    || typeof transfer.reference !== 'string' || !transfer.reference.trim()
     || !Number.isSafeInteger(transfer.amount_minor) || transfer.amount_minor <= 0) {
     return undefined;
   }
@@ -361,7 +377,11 @@ const orderStage = computed(() => {
   if (order.status_label === '付款审核中') return 'payment-review';
   return undefined;
 });
-const showingSentResult = computed(() => orderStage.value === 'sent' && showSentResult.value);
+const showingSentResult = computed(() => orderStage.value === 'sent' && showSentResult.value && !receiptOpen.value);
+
+function disableReceipt() {
+  if (detail.value) detail.value.can_view_receipt = false;
+}
 
 function copyTransferField(data: string) {
   uni.setClipboardData({
@@ -375,6 +395,7 @@ const standardDetail = computed(() =>
   !refundStatus.value && !showingSentResult.value && orderStage.value !== 'processing' && orderStage.value !== 'payment-review',
 );
 const detailTitle = computed(() => {
+  if (receiptOpen.value) return '电子回单';
   if (detail.value?.simulated && refundStatus.value) return '模拟退款';
   if (detail.value?.simulated && showingSentResult.value) return '模拟汇款结果';
   if (refundStatus.value === 'complete') return '处理结果';
@@ -608,6 +629,10 @@ function simulateOrder(value: string) {
 }
 
 function back(): boolean {
+  if (receiptOpen.value) {
+    receiptOpen.value = false;
+    return true;
+  }
   if (busy.value) return true;
   if (!detail.value) return false;
   detail.value = undefined;

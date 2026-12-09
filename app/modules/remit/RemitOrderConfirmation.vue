@@ -139,6 +139,7 @@ const accountStatus = computed(() => {
 const submitLabel = computed(() => {
   if (props.busy) return '提交中…';
   if (needsFundingCard.value) return `确认付款 €${formatAmount(props.quote.total_payable_minor)}`;
+  if (props.quote.payment_method === 'sepa' && props.quote.bank_recipient_at_checkout) return '确认并查看转账信息';
   return props.quote.simulated ? '创建模拟订单' : '确认并继续';
 });
 let timer: ReturnType<typeof setInterval> | undefined;
