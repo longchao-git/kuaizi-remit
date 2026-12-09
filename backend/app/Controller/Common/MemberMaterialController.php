@@ -58,7 +58,7 @@ final class MemberMaterialController extends AbstractController
 
     public function submit(Request $request, string $reference): JsonResponse
     {
-        $input = $request->validate(['reply' => ['required', 'string', 'max:6000'], 'document' => ['nullable', 'file', 'max:74']]);
+        $input = $request->validate(['reply' => ['required', 'string', 'max:6000'], 'document' => ['nullable', 'file', 'max:2048']]);
 
         $scope = $this->simulationScope($request);
         if ($scope !== null && ! $this->testLogin->allowsSimulation($request->user())) {

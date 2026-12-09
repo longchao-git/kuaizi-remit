@@ -117,11 +117,34 @@ docker exec -it kuaizi-remit-api php artisan remit:create-admin admin@kuaizi.loc
 
 ### 正式下单的查询与响应核对
 
+正式白标 iDEAL 至本人银联卡由 `YABAND_REMIT_PRODUCTION_BANK_CHECKOUT_ENABLED` 控制，默认关闭。启用需使用雅本确认的生产接口地址、正式 MID、API 鉴权及签名，启用回调验签，配置 HTTPS 回跳及交易通知，并显式设置 `YABAND_REMIT_PRODUCTION_IDEAL_FEE_BASIS_POINTS`。费率填整数基点，零表示免 iDEAL 通道费。App 使用支持 `bank_recipient_at_checkout` 的版本，会员须有同一生产商户的 UID 和汇款资格。代码按参考汇率保存我方对客报价，需要在正式联调中核对实际扣款和到账。
+
 正式报价及本人收款适配配置后，每次新支付或未确认支付的重试会先向雅本查询当前 KYC 和汇款资格，并复用原状态同步；旧的认证通过快照不能放行已过期、停用或查询失败的用户。已有交易编号的相同订单重试不重复创建支付，也不额外查询 KYC。报价有效期会在 KYC 查询后、收款信息准备后及实际请求支付前复查，到期返回 409，不请求付款。若订单已预留，保留原订单编号及未核销的券，不把本地拒绝伪装成上游取消或付款成功。
 
 支付响应的订单号和交易号始终校验；携带 `uid`、`amount`、`currency` 时进一步核对付款会员、报价本金和 EUR，金额用两位小数字符串精确比较。字段不匹配时不保存交易号及付款链接，不核销券或发送到账消息；已经预留的支付请求仍保持待确认，禁止未经确认的自动重放。缺少这些可选响应字段时保留历史兼容校验，真实响应格式须在联调确认。
 
-当前请求签名已有实现。正式报价、本人收款适配及回调验签尚未接通；文档的汇率查询页没有接口内容，通知签名章节明确首次和重发可能不同，不能套用请求 HMAC 宣称回调已接入。本地自动化测试使用上游模拟响应，不能代替真实资金验证。
+正式商户开通后须联调真实参考汇率、入账查单及首次与重发回调验签。本地自动化测试使用上游模拟响应。正式扣款与到账以真实联调结果为准。
+
+### 正式 Apple Pay
+
+使用包含 Apple Pay 原生模块及 `merchant.com.kuaizi.remit` 付款权限的 iOS 版本。雅本将支付处理证书配置到正式 MID 并开通白标 Apple Pay 后，使用上述正式白标连接、回调、签名和 `YABAND_REMIT_PRODUCTION_BANK_CHECKOUT_ENABLED` 配置。Apple Pay 的上线参数如下。
+
+| 配置 | 用途 |
+| --- | --- |
+| `YABAND_REMIT_PRODUCTION_APPLE_PAY_CHECKOUT_ENABLED` | 正式 Apple Pay 开关，默认 `false` |
+| `YABAND_REMIT_PRODUCTION_APPLE_PAY_FEE_BASIS_POINTS` | 实际通道费，填写整数基点，允许 `0` |
+| `YABAND_REMIT_WHITE_LABEL_APPLE_PAY_TOKEN_FORMAT` | `base64` 按 App 原样转交；如雅本明确要求原始 `paymentData`，设为 `json` |
+| `YABAND_REMIT_WHITE_LABEL_APPLE_PAY_TOKEN_MAX_BYTES` | 提交给雅本的 Token 字节上限，默认 1000，按该 MID 的实际接受上限设置，代码支持 1–65536 |
+
+白标 Apple Pay 仍用本人银联卡收款。报价锁定手续费与金额，下单时服务端校验报价归属、汇款资格和授权数据格式，按商户配置将 Token 传入 `payment_token_object`。建单后立即核实雅本交易，入账状态 `00` 才向 iPhone 返回成功。真实 Token 解密和实付结果须经雅本与 iPhone 联调确认。
+
+### 支付回跳、补件与账户数据
+
+`YABAND_REMIT_PAYMENT_REDIRECT_URL` 填 API 域名下的 `/payment/return` 完整 HTTPS 地址。建单时自动附上当前订单引用。页面唤起 App 后，由登录会员查询本人订单，付款状态按已验签的通知或主动查单更新。
+
+补件允许一个 PDF、JPG 或 PNG 文件，App 最大支持 2 MiB。雅本通道同时受 `YABAND_REMIT_MATERIAL_ATTACHMENT_MAX_BASE64_BYTES` 限制，默认 100000，原文件上限为 75000 字节。雅本确认商户允许 2 MiB 原文件后，配置为 `2796204`。App 从补件任务读取实际限制。
+
+会员可在 App 设置进入反诈安全中心，并下载账户摘要与本人订单 JSON。下载使用会员身份及已启用的设备验签，文件不包含证件原件、银行卡账号或第三方接口原文。
 
 ### 漏通知后的订单查询补偿
 

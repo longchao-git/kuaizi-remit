@@ -57,6 +57,11 @@ class RemittanceRulesTest extends TestCase
             ->assertJsonPath('data.payment_notice', '通道费 0.8%')
             ->assertJsonPath('data.total_payable_minor', 100_800);
 
+        $preview = ['rate_ten_thousandths' => 80_540, 'payment_method' => 'sepa', 'payout_method' => 'bank'];
+        $this->postJson('/api/admin/remittance/quote-preview', [...$preview, 'principal_minor' => 9])->assertUnprocessable();
+        $this->postJson('/api/admin/remittance/quote-preview', [...$preview, 'principal_minor' => 10])->assertOk()
+            ->assertJsonPath('data.principal_minor', 10)->assertJsonPath('data.payout_minor', 81);
+
         $rules['payment']['card']['basis_points'] = 10_001;
         $this->putJson('/api/admin/remittance/rules', $rules)->assertUnprocessable();
         $this->getJson('/api/admin/remittance/rules')->assertJsonPath('data.payment.card.basis_points', 95);

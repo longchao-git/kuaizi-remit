@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Cache;
 #[Singleton]
 final class MemberMaterialService
 {
+    private const APP_ATTACHMENT_LIMIT = 2_097_152;
+
     public function __construct(
         private YabandMaterialRequestRepository $tasks,
         private RemittanceOrderRepository $orders,
@@ -136,16 +138,20 @@ final class MemberMaterialService
             if ($task === null) {
                 return Result::fail('补件任务不存在', 404);
             }
-            $encoded = $file === null ? '' : base64_encode($file->get());
+            $limit = $this->attachmentLimit($task);
+            $size = $file?->getSize();
             $media = match ($file?->getMimeType()) {
                 'image/jpeg' => 'jpg',
                 'image/png' => 'png',
                 'application/pdf' => 'pdf',
                 default => null,
             };
-            if ($file !== null && ($media === null || $encoded === '' || strlen($encoded) > 100000)) {
-                return Result::fail('请选择不超过 75,000 字节的 PDF、JPG 或 PNG 文件', 422);
+            if ($file !== null && ($media === null || ! is_int($size) || $size < 1 || $size > $limit)) {
+                $label = $limit === self::APP_ATTACHMENT_LIMIT ? '2 MB' : number_format($limit).' 字节';
+
+                return Result::fail('请选择不超过 '.$label.'的 PDF、JPG 或 PNG 文件', 422);
             }
+            $encoded = $file === null ? '' : base64_encode($file->get());
             $hash = hash_hmac('sha256', json_encode([$reply, $media, $encoded], JSON_THROW_ON_ERROR), (string) config('app.key'));
             if ($task->status === '6002' && hash_equals($task->submission_hash ?? '', $hash)) {
                 return Result::success($this->present($task));
@@ -205,9 +211,22 @@ final class MemberMaterialService
             'deadline_at' => $task->deadline_at->toISOString(),
             'status' => $status,
             'can_submit' => $status === '6001',
+            'max_attachment_bytes' => $this->attachmentLimit($task),
             'server_now' => now()->toISOString(),
         ];
 
         return $staff ? [...$item, 'question_id' => $task->question_id, 'member_id' => (string) $task->member_id] : $item;
+    }
+
+    private function attachmentLimit(YabandMaterialRequest $task): int
+    {
+        if (in_array($this->channels->storedScope($task->channel_scope), [RemittanceChannels::LOCAL, RemittanceChannels::TEST_SMS], true)) {
+            return self::APP_ATTACHMENT_LIMIT;
+        }
+
+        // Each complete group of four Base64 bytes permits at most three original bytes.
+        $encodedLimit = filter_var(config('yaband_remit.material_attachment_max_base64_bytes'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 4]]);
+
+        return min(self::APP_ATTACHMENT_LIMIT, 3 * intdiv($encodedLimit === false ? 100000 : $encodedLimit, 4));
     }
 }

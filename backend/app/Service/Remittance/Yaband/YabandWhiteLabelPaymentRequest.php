@@ -2,9 +2,16 @@
 
 namespace App\Service\Remittance\Yaband;
 
-/** 校验白标字段表，不采纳与字段表冲突的旧示例格式，也不开放正式付款。 */
+/** 校验白标字段表及已配置的 Apple Pay Token 长度。 */
 final class YabandWhiteLabelPaymentRequest extends YabandPaymentRequest
 {
+    protected const EXTRA_PAYEE_FIELDS = ['int_area_code', 'phone'];
+
+    protected function applePayTokenLimit(): int
+    {
+        return YabandApplePayToken::configuredLimit() ?? parent::applePayTokenLimit();
+    }
+
     /** 有效报价提供收款金额、币种和汇率，已序列化的收款 JSON 保留原字节参与签名。 */
     public function prepareQuotedFields(array $fields, array $quote): array
     {

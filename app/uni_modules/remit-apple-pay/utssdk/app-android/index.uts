@@ -1,0 +1,5 @@
+export function authorize(amount: string, callback: (token: string, status: string) => void): void {
+  callback("", "unavailable")
+}
+
+export function complete(paid: boolean): void {}

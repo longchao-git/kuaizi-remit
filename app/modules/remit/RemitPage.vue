@@ -386,6 +386,7 @@ import {
   previewRate,
 } from "./previewOrder";
 import type { OrderStage, PreviewOrder } from "./previewOrder";
+import { remittanceAmountError } from "./remittanceAmount";
 import { useRemitKeyboard } from "./useRemitKeyboard";
 import { useSupportChat } from "./useSupportChat";
 
@@ -534,7 +535,7 @@ function go(next: number) {
   else if (next === 12 && identityPending.value) next = 17;
   if (next === screen.value) return;
   if (next === 10 && !canStartRemit.value) {
-    uni.showToast({ title: "请输入有效汇款金额，最低 €100", icon: "none" });
+    uni.showToast({ title: remittanceAmountError, icon: "none" });
     return;
   }
   if (next === 8) {

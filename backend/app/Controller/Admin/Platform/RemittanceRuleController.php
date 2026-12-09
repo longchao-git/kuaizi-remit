@@ -7,6 +7,7 @@ use App\Common\Result;
 use App\Controller\AbstractController;
 use App\Permission\PlatformRoles;
 use App\Permission\RemittancePermission;
+use App\Service\Remittance\QuoteCalculator;
 use App\Service\Remittance\RemittanceRuleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -97,7 +98,10 @@ final class RemittanceRuleController extends AbstractController
         $this->authorizeRules($request);
 
         return $this->respond($this->rules->preview($request->validate([
-            'principal_minor' => ['required', 'integer:strict', 'between:1,99999999900'],
+            'principal_minor' => [
+                'required', 'integer:strict',
+                'between:'.QuoteCalculator::MIN_PRINCIPAL_MINOR.','.QuoteCalculator::MAX_PRINCIPAL_MINOR,
+            ],
             'rate_ten_thousandths' => ['required', 'integer:strict', 'between:1,1000000'],
             'payment_method' => ['required', 'in:sepa,applePay,card'],
             'payout_method' => ['required', 'in:wechat,bank'],

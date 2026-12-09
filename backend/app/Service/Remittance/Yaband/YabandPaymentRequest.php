@@ -14,6 +14,13 @@ abstract class YabandPaymentRequest
 
     private const PAYMENT_METHODS = ['token', 'Card', 'Google Pay', 'Apple Pay', 'iDEAL', 'Bancontact', 'Blik', 'EPS', 'Bizum'];
 
+    protected const EXTRA_PAYEE_FIELDS = [];
+
+    protected function applePayTokenLimit(): int
+    {
+        return YabandApplePayToken::DOCUMENTED_MAX_BYTES;
+    }
+
     /** 完整请求在出网前校验UUID及唯一订单编号，保留业务层生成的幂等标识。 */
     public function build(array $data): array
     {
@@ -88,6 +95,7 @@ abstract class YabandPaymentRequest
         $this->knownFields($payee, [
             'first_name', 'last_name', 'channel', 'account', 'amount', 'currency', 'exchange_rate', 'country',
             'relationship', 'source_of_funds', 'purpose_and_explanation_of_the_transfer', 'explanation', 'remittance_reference',
+            ...static::EXTRA_PAYEE_FIELDS,
         ]);
         foreach (['first_name', 'last_name', 'channel', 'account', 'currency', 'exchange_rate', 'country', 'relationship', 'source_of_funds', 'purpose_and_explanation_of_the_transfer'] as $key) {
             $this->text($payee, $key, 64, 'payee.');
@@ -107,6 +115,10 @@ abstract class YabandPaymentRequest
         }
         if (array_key_exists('remittance_reference', $payee)) {
             $this->text($payee, 'remittance_reference', 200, 'payee.', allowEmpty: true);
+        }
+        if (array_key_exists('phone', $payee) || array_key_exists('int_area_code', $payee)) {
+            $this->code($payee, 'phone', '/\A[0-9]{6,15}\z/', 'payee.');
+            $this->code($payee, 'int_area_code', '/\A\+[1-9][0-9]{0,2}\z/', 'payee.');
         }
     }
 
@@ -131,7 +143,8 @@ abstract class YabandPaymentRequest
             $this->invalid('gettoken');
         }
         if (in_array($data['sub_pay_method'], ['Apple Pay', 'Google Pay', 'token'], true) || array_key_exists('payment_token_object', $data)) {
-            $this->text($data, 'payment_token_object', 1000);
+            $limit = $data['sub_pay_method'] === 'Apple Pay' ? $this->applePayTokenLimit() : 1000;
+            $this->text($data, 'payment_token_object', $limit);
         }
     }
 
@@ -176,7 +189,8 @@ abstract class YabandPaymentRequest
     /** 枚举和格式区分大小写，禁止将未确认支付方式或渠道自动映射。 */
     private function code(array $data, string $key, string $pattern, string $prefix = ''): void
     {
-        if (! preg_match($pattern, $data[$key])) {
+        $value = $data[$key] ?? null;
+        if (! is_string($value) || ! preg_match($pattern, $value)) {
             $this->invalid($prefix.$key);
         }
     }

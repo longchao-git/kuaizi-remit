@@ -8,6 +8,7 @@ use App\Permission\RemittancePermission;
 use App\Repository\Remittance\RemittanceCouponRepository;
 use App\Repository\Remittance\YabandRemitMemberRepository;
 use App\Service\Notification\MemberNotificationService;
+use App\Service\Remittance\RemittanceChannels;
 use App\Service\Remittance\Yaband\Contract\YabandRemitCallbackVerifier;
 use App\Service\Remittance\Yaband\Contract\YabandRemitSigner;
 use Carbon\CarbonImmutable;
@@ -21,6 +22,36 @@ use Tests\TestCase;
 final class RemittanceOrderTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_account_download_only_contains_owned_order_records_and_safe_profile_fields(): void
+    {
+        $member = User::factory()->create(['name' => '测试会员']);
+        $other = User::factory()->create();
+        $order = $this->seedOrder($member, ['quote_snapshot' => json_encode([
+            'payment_method' => 'ideal', 'payout_method' => 'bank', 'internal_value' => 'private',
+        ])]);
+        $this->seedOrder($other);
+        $this->seedOrder($member, ['channel_scope' => RemittanceChannels::TEST_SMS]);
+        $this->getJson('/app/account/data-export')->assertUnauthorized();
+        $this->app['auth']->forgetGuards();
+
+        $download = $this->withToken($member->createToken('member')->plainTextToken)->getJson('/app/account/data-export');
+        $download->assertOk()->assertDownload('kuaizi-remit-personal-data.json');
+        $this->assertStringContainsString('no-store', $download->headers->get('Cache-Control'));
+        $export = json_decode($download->streamedContent(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('测试会员', $export['account']['name']);
+        $this->assertSame(['name', 'masked_phone', 'created_at'], array_keys($export['account']));
+        $this->assertSame([$order], array_column($export['orders'], 'reference'));
+        $this->assertSame('ideal', $export['orders'][0]['payment_method']);
+        $this->assertArrayNotHasKey('internal_value', $export['orders'][0]);
+        $this->assertArrayNotHasKey('provider_trade_id', $export['orders'][0]);
+
+        config(['remit.require_device_signatures' => true]);
+        $this->getJson('/api/app/account/data-export')->assertForbidden();
+        $this->app['auth']->forgetGuards();
+        $staff = User::factory()->create(['is_platform_staff' => true]);
+        $this->withToken($staff->createToken('platform')->plainTextToken)->getJson('/app/account/data-export')->assertForbidden();
+    }
 
     public function test_members_only_see_their_own_orders_and_staff_permissions_split_read_and_sync(): void
     {

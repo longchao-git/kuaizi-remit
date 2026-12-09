@@ -1,3 +1,5 @@
+import { isRemittanceAmountAllowed, parseRemittanceAmountMinor } from "./remittanceAmount";
+
 // Local preview values. The service must supply the final rate, fees and order states.
 export const previewRate = 80951;
 export const referenceRate = 80120;
@@ -32,9 +34,7 @@ export function formatRemitTimestamp(value: string | number | Date, part: "date"
 }
 
 export function getQuote(amount: string, fee: number, aio: boolean) {
-  const [whole, fraction = ""] = amount.split(".");
-  const valid = /^\d{1,9}(\.\d{0,2})?$/.test(amount);
-  const cents = valid ? Number(whole) * 100 + Number(fraction.padEnd(2, "0")) : 0;
+  const cents = parseRemittanceAmountMinor(amount);
   const subtotal = cents + fee + (aio ? aioFee : 0);
   return {
     cents,
@@ -42,7 +42,7 @@ export function getQuote(amount: string, fee: number, aio: boolean) {
     subtotal,
     received: Math.round((cents * previewRate) / 10000),
     savings: cents ? getSavings(cents, previewRate, fee) : 0,
-    canStart: valid && cents >= 10000,
+    canStart: isRemittanceAmountAllowed(cents),
   };
 }
 

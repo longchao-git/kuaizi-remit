@@ -1,0 +1,8 @@
+{
+  "id": "remit-apple-pay",
+  "displayName": "筷子闪汇 Apple Pay",
+  "version": "1.0.0",
+  "description": "使用 PassKit 唤起系统付款界面并获取加密支付凭据",
+  "engines": { "HBuilderX": "^4.25" },
+  "uni_modules": {}
+}

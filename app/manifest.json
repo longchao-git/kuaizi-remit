@@ -40,6 +40,7 @@
             /* android打包配置 */
             "android" : {
                 "targetSdkVersion" : 36,
+                "schemes" : "kuaiziremit",
                 "abiFilters" : [ "armeabi-v7a", "arm64-v8a" ],
                 "permissionExternalStorage" : {
                     "request" : "none"
@@ -52,6 +53,7 @@
             /* ios打包配置 */
             "ios" : {
                 "idfa" : false,
+                "urltypes" : "kuaiziremit",
                 "privacyDescription" : {
                     "NSCameraUsageDescription" : "筷子闪汇需要使用摄像头，以便你在汇款订单需要补件时拍摄并提交证明资料。",
                     "NSPhotoLibraryUsageDescription" : "筷子闪汇需要访问相册，以便你选择要提交的汇款补件图片。"

@@ -91,7 +91,7 @@ final class YabandTransport
     }
 
     /** 发送已准备好的业务参数；汇率请求可保留响应小数文本供精确换算。 */
-    public function post(string $path, array $payload, ?string $token = null, bool $preserveDecimals = false): array
+    public function post(string $path, #[\SensitiveParameter] array $payload, #[\SensitiveParameter] ?string $token = null, bool $preserveDecimals = false): array
     {
         $request = Http::asJson()->acceptJson()->connectTimeout(4)->timeout(10)->withoutRedirecting();
         if ($token !== null) {
@@ -121,7 +121,8 @@ final class YabandTransport
             || ! in_array($body['code'] ?? null, [200, '200'], true) || ! is_array($body['data'] ?? null)) {
             $rawCode = is_array($body) ? ($body['code'] ?? null) : null;
             $code = filter_var($rawCode, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE);
-            throw new YabandException('雅本汇款 API 未返回成功响应。', $code, $path);
+            $explicitRejection = $response->status() === 200 && is_array($body) && ($body['status'] ?? null) === false;
+            throw new YabandException('雅本汇款 API 未返回成功响应。', $code, $path, $explicitRejection, $response->status());
         }
 
         return $body['data'];

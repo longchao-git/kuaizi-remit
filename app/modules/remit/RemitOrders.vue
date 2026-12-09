@@ -143,6 +143,26 @@
               </view>
             </view>
           </template>
+          <view v-if="sepaTransfer" class="card order-breakdown sepa-instructions">
+            <text class="sepa-title">SEPA 转账信息</text>
+            <view class="line"><text>应付金额</text><text>€{{ formatAmount(sepaTransfer.amount_minor) }}</text></view>
+            <view class="line"><text>收款方</text><text>{{ sepaTransfer.beneficiary }}</text></view>
+            <view class="sepa-field">
+              <view class="line">
+                <text>IBAN</text>
+                <button class="inline-action accent" aria-label="复制 IBAN" @tap="copyTransferField(sepaTransfer.iban)">复制</button>
+              </view>
+              <text class="sepa-value">{{ sepaTransfer.iban }}</text>
+            </view>
+            <view class="sepa-field">
+              <view class="line">
+                <text>付款附言</text>
+                <button class="inline-action accent" aria-label="复制付款附言" @tap="copyTransferField(sepaTransfer.reference)">复制</button>
+              </view>
+              <text class="sepa-value">{{ sepaTransfer.reference }}</text>
+            </view>
+            <text>转账时请填写上方附言，以便核对付款。</text>
+          </view>
           <view v-if="paymentLabel(detail) || payoutLabel(detail)" class="card order-breakdown">
             <view v-if="paymentLabel(detail)" class="line"><text>付款方式</text><text>{{ paymentLabel(detail) }}</text></view>
             <view v-if="payoutLabel(detail)" class="line"><text>到账方式</text><text>{{ payoutLabel(detail) }}</text></view>
@@ -246,6 +266,7 @@ interface Order {
     channel_fee_minor?: number;
   };
   payment_url?: string | null;
+  sepa_transfer?: { beneficiary: string; iban: string; reference: string; amount_minor: number } | null;
   payment_method?: string | null;
   payout_method?: string | null;
   simulation_recipient_label?: string;
@@ -261,6 +282,7 @@ function paymentLabel(order: Order): string | undefined {
   switch (order.payment_method) {
     case 'sepa': return 'SEPA 银行转账';
     case 'applePay': return 'Apple Pay';
+    case 'ideal': return 'iDEAL';
     case 'card': return '借记卡 / 信用卡';
   }
 }
@@ -307,6 +329,21 @@ type OrderFilter = (typeof filters)[number]['value'];
 const selectedFilter = ref<OrderFilter>('all');
 const items = ref<Order[]>([]);
 const detail = ref<Order>();
+const sepaTransfer = computed(() => {
+  const order = detail.value;
+  const transfer = order?.sepa_transfer;
+  if (!order || props.readOnly || order.simulated || order.payment_method !== 'sepa'
+    || (order.income_code !== '02' && order.income_code !== '03') || order.refund_code !== '00') {
+    return undefined;
+  }
+  if (!transfer || typeof transfer.beneficiary !== 'string' || !transfer.beneficiary.trim()
+    || typeof transfer.iban !== 'string' || !/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(transfer.iban)
+    || typeof transfer.reference !== 'string' || !transfer.reference.trim()
+    || !Number.isSafeInteger(transfer.amount_minor) || transfer.amount_minor <= 0) {
+    return undefined;
+  }
+  return transfer;
+});
 const simulationOrder = ref<string>();
 const detailOpen = computed(() => Boolean(detail.value));
 const showOriginalQuote = ref(false);
@@ -325,6 +362,13 @@ const orderStage = computed(() => {
   return undefined;
 });
 const showingSentResult = computed(() => orderStage.value === 'sent' && showSentResult.value);
+
+function copyTransferField(data: string) {
+  uni.setClipboardData({
+    data,
+    fail: () => uni.showToast({ title: '暂时无法复制，请手动输入', icon: 'none' }),
+  });
+}
 const usesFigmaSurface = computed(() => showingSentResult.value || orderStage.value === 'processing' || orderStage.value === 'payment-review');
 const hasWhiteHeader = computed(() => showingSentResult.value || orderStage.value === 'processing');
 const standardDetail = computed(() =>
@@ -794,6 +838,11 @@ defineExpose({ back, closeSimulationChoice, detailOpen, detailTitle, usesFigmaSu
   height: 76rpx;
 }
 .order-breakdown { display: grid; gap: 20rpx; padding: 32rpx; color: #6d7180; font-size: 24rpx; }
+.sepa-title { color: #303030; font-size: 30rpx; font-weight: 700; }
+.sepa-field { display: grid; gap: 8rpx; }
+.sepa-field .line { min-height: 44rpx; }
+.sepa-instructions .sepa-field .line button { font-size: 24rpx; }
+.sepa-value { color: #303030; font-size: 28rpx; overflow-wrap: anywhere; }
 .order-breakdown .line > :first-child { flex-shrink: 0; }
 .order-breakdown .line > :last-child {
   min-width: 0;

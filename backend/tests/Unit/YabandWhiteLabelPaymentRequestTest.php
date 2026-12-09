@@ -59,5 +59,8 @@ final class YabandWhiteLabelPaymentRequestTest extends TestCase
         yield 'missing-notify' => [['notify_url' => null]];
         yield 'floating-money' => [['amount' => 100.0]];
         yield 'bad-payee' => [['payee' => 'sensitive-account']];
+        $payee = InstitutionPaymentFixture::request()['payee'];
+        yield 'dial code without phone' => [['payee' => [...$payee, 'int_area_code' => '+86']]];
+        yield 'phone without dial code' => [['payee' => [...$payee, 'phone' => '10000000000']]];
     }
 }

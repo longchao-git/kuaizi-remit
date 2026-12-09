@@ -20,7 +20,7 @@ export function deviceSignatureHeaders(url: string, method: string, body: string
     const endpoint = path.replace(/^\/api\//, '/');
     const protectedPost = method === 'POST'
       && ['/app/account/closure', '/app/kyc/idv', '/app/kyc/profile', '/app/remittance/orders'].includes(endpoint);
-    if (protectedPost) {
+    if (protectedPost || (method === 'GET' && endpoint === '/app/account/data-export')) {
       const [time, nonce, signature] = sign(method, path, body, bearer).split('|');
       if (!signature || !time || !nonce) throw new Error('设备安全验证暂不可用，请重新登录后重试');
       return { 'X-Remit-Time': time, 'X-Remit-Nonce': nonce, 'X-Remit-Signature': signature };

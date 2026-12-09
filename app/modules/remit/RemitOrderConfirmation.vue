@@ -36,6 +36,32 @@
         <button class="inline-action accent" :disabled="busy" @tap="$emit('payment')">更换</button>
       </view>
 
+      <view v-if="needsFundingCard" class="card confirmation-card funding-card">
+        <text class="funding-title">付款银行卡</text>
+        <view class="funding-field">
+          <text>持卡人姓名</text>
+          <input v-model="cardHolder" aria-label="付款卡持卡人姓名" autocomplete="off" :maxlength="64" :disabled="busy || expired" />
+        </view>
+        <view class="funding-field">
+          <text>卡号</text>
+          <input v-model="cardNumber" type="number" aria-label="付款卡卡号" autocomplete="off" :maxlength="19" :disabled="busy || expired" />
+        </view>
+        <view class="funding-expiry">
+          <view class="funding-field">
+            <text>有效期月份</text>
+            <input v-model="expiryMonth" type="number" placeholder="MM" aria-label="有效期月份" autocomplete="off" :maxlength="2" :disabled="busy || expired" />
+          </view>
+          <view class="funding-field">
+            <text>有效期年份</text>
+            <input v-model="expiryYear" type="number" placeholder="YYYY" aria-label="有效期年份" autocomplete="off" :maxlength="4" :disabled="busy || expired" />
+          </view>
+          <view class="funding-field">
+            <text>安全码</text>
+            <input v-model="cvc" type="number" password aria-label="付款卡安全码" autocomplete="off" :maxlength="3" :disabled="busy || expired" />
+          </view>
+        </view>
+      </view>
+
       <view class="card confirmation-card">
         <view class="line"><text>汇款手续费</text><text>€{{ formatAmount(quote.base_fee_minor) }}</text></view>
         <view v-if="quote.discount_minor" class="line"><text>优惠减免</text><text>−€{{ formatAmount(quote.discount_minor) }}</text></view>
@@ -56,7 +82,7 @@
 
     <view class="footer confirmation-actions">
       <text v-if="expired" class="hint offer" role="alert">报价已过期，请返回重新报价</text>
-      <text v-else-if="error" class="hint offer" role="alert">{{ error }}</text>
+      <text v-else-if="cardError || error" class="hint offer" role="alert">{{ cardError || error }}</text>
       <button v-if="!expired" class="primary" :disabled="busy" @tap="confirm">{{ submitLabel }}</button>
     </view>
   </view>
@@ -66,13 +92,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { formatAmount, formatRemitTimestamp } from './previewOrder';
 import { fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';
+import type { SandboxFundingCard } from './sandboxFundingCard';
 
 const props = defineProps<{
   quote: {
     principal_minor: number;
     payout_minor: number;
     rate_ten_thousandths: number;
-    payment_method: 'sepa' | 'applePay' | 'card';
+    payment_method: 'sepa' | 'applePay' | 'card' | 'ideal';
     payout_method: 'bank' | 'wechat';
     base_fee_minor: number;
     discount_minor: number;
@@ -82,6 +109,8 @@ const props = defineProps<{
     payment_notice: string;
     expires_at?: number;
     simulated?: boolean;
+    sandbox_bank_recipient?: boolean;
+    bank_recipient_at_checkout?: boolean;
   };
   accountLabel: string;
   simulatedRecipient?: boolean;
@@ -90,27 +119,74 @@ const props = defineProps<{
   error: string;
   pageVisible: boolean;
 }>();
-const emit = defineEmits<{ confirm: []; account: []; payment: [] }>();
-const payments = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '借记卡 / 信用卡' };
+const emit = defineEmits<{ confirm: [fundingCard?: SandboxFundingCard]; account: []; payment: [] }>();
+const payments = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '借记卡 / 信用卡', ideal: 'iDEAL' };
 const clock = ref(Date.now());
 const expired = computed(() => !props.quote.expires_at || clock.value >= props.quote.expires_at * 1000);
+const needsFundingCard = computed(() => props.quote.sandbox_bank_recipient === true && props.quote.payment_method === 'card');
+const cardHolder = ref('');
+const cardNumber = ref('');
+const expiryMonth = ref('');
+const expiryYear = ref('');
+const cvc = ref('');
+const cardError = ref('');
 const accountStatus = computed(() => {
+  if (props.quote.bank_recipient_at_checkout || props.quote.sandbox_bank_recipient) return '提交订单时核验';
   if (!props.quote.simulated) return '本人已核验账户';
   return props.simulatedRecipient ? '模拟收款人' : '模拟本人账户';
 });
 const submitLabel = computed(() => {
   if (props.busy) return '提交中…';
+  if (needsFundingCard.value) return `确认付款 €${formatAmount(props.quote.total_payable_minor)}`;
   return props.quote.simulated ? '创建模拟订单' : '确认并继续';
 });
 let timer: ReturnType<typeof setInterval> | undefined;
 
 function confirm() {
   clock.value = Date.now();
-  if (!props.busy && !expired.value) {
+  if (props.busy || expired.value) return;
+  if (!needsFundingCard.value) {
     emit('confirm');
+    return;
   }
+
+  const holder = cardHolder.value.trim();
+  if (!holder || !/^\d{12,19}$/.test(cardNumber.value)) {
+    cardError.value = '请核对付款卡持卡人姓名和卡号';
+    return;
+  }
+  if (!/^(0[1-9]|1[0-2])$/.test(expiryMonth.value) || !/^\d{4}$/.test(expiryYear.value)) {
+    cardError.value = '请输入两位有效期月份和四位有效期年份';
+    return;
+  }
+  if (!/^\d{3}$/.test(cvc.value)) {
+    cardError.value = '请输入三位安全码';
+    return;
+  }
+  const fundingCard: SandboxFundingCard = {
+    card_holder: holder,
+    card_number: cardNumber.value,
+    expiration_month: expiryMonth.value,
+    expiration_year: expiryYear.value,
+    cvc: cvc.value,
+  };
+  clearFundingCard();
+  emit('confirm', fundingCard);
 }
 
+function clearFundingCard() {
+  cardHolder.value = '';
+  cardNumber.value = '';
+  expiryMonth.value = '';
+  expiryYear.value = '';
+  cvc.value = '';
+  cardError.value = '';
+}
+
+watch([cardHolder, cardNumber, expiryMonth, expiryYear, cvc], () => { cardError.value = ''; });
+watch(expired, (value) => {
+  if (value) clearFundingCard();
+});
 watch(() => props.pageVisible, () => { clock.value = Date.now(); });
 onMounted(() => {
   timer = setInterval(() => { clock.value = Date.now(); }, 1000);
@@ -157,6 +233,18 @@ onUnmounted(() => { clearInterval(timer); });
 .confirmation-row-icon image { width: 42rpx; height: 42rpx; }
 .confirmation-row-content { display: grid; flex: 1; min-width: 0; gap: 8rpx; overflow-wrap: anywhere; }
 .confirmation-account-row button { flex-shrink: 0; }
+.funding-title { font-weight: 700; }
+.funding-field { display: grid; gap: 10rpx; min-width: 0; font-size: 24rpx; }
+.funding-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 76rpx;
+  padding: 0 20rpx;
+  border: 1rpx solid #e1e1e7;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+}
+.funding-expiry { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16rpx; }
 .confirmation-total { border-top: 1rpx solid #e1e1e7; padding-top: 24rpx; }
 .confirmation-total > :last-child { font-size: 36rpx; font-weight: 700; }
 .confirmation-notice {

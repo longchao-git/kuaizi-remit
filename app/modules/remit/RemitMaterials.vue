@@ -31,7 +31,7 @@
                 <button class="inline-action accent" :disabled="busy || choosing" @tap="choose()">选择附件</button>
                 <!-- #endif -->
               </view>
-              <text class="material-deadline">{{ formats }}，附件可选，单个最大 75,000 字节</text>
+              <text class="material-deadline">{{ formats }}，附件可选，单个最大 {{ attachmentLimitLabel }}</text>
             </view>
           </view>
           <view class="card material-reply-card">
@@ -97,6 +97,7 @@ interface Task {
   instruction: string;
   status: '6001' | '6002' | '6003';
   can_submit: boolean;
+  max_attachment_bytes?: number;
   server_now?: string;
   received_at?: number;
 }
@@ -128,7 +129,13 @@ const busy = ref(false);
 const choosing = ref(false);
 const imageSourceOpen = ref(false);
 const error = ref('');
-const maxAttachmentBytes = 75_000;
+const appAttachmentLimit = 2_097_152;
+const maxAttachmentBytes = computed(() => {
+  const limit = editorTask.value?.max_attachment_bytes;
+  return typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? Math.min(limit, appAttachmentLimit) : 75_000;
+});
+const attachmentLimitLabel = computed(() => maxAttachmentBytes.value === appAttachmentLimit
+  ? '2 MB' : `${maxAttachmentBytes.value.toLocaleString('en-US')} 字节`);
 let formats = 'JPG、PNG';
 // #ifdef H5 || APP-PLUS
 formats = 'PDF、JPG、PNG';
@@ -267,8 +274,8 @@ function choose(source?: 'album' | 'camera') {
   const receive = (path: string, name: string, size: number) => {
     choosing.value = false;
     if (!active || selected.value !== reference) return;
-    if (!path || !Number.isFinite(size) || size <= 0 || size > maxAttachmentBytes) {
-      error.value = '请选择不超过 75,000 字节的文件';
+    if (!path || !Number.isFinite(size) || size <= 0 || size > maxAttachmentBytes.value) {
+      error.value = `请选择不超过 ${attachmentLimitLabel.value}的文件`;
       return;
     }
     replaceFile({ path, name });
@@ -320,20 +327,20 @@ function choosePdf() {
   const reference = selected.value;
   error.value = '';
   try {
-    pickPdf(maxAttachmentBytes, (status, cachePath, name, size) => {
+    pickPdf(maxAttachmentBytes.value, (status, cachePath, name, size) => {
       choosing.value = false;
       const attachment = cachePath ? { path: 'file://' + cachePath, name, cachePath } : undefined;
       if (!active || selected.value !== reference || status === 'cancelled') {
         release(attachment);
         return;
       }
-      if (status === 'ok' && attachment && size > 0 && size <= maxAttachmentBytes) {
+      if (status === 'ok' && attachment && size > 0 && size <= maxAttachmentBytes.value) {
         replaceFile(attachment);
         return;
       }
       release(attachment);
       const messages: Record<string, string> = {
-        too_large: '请选择不超过 75,000 字节的 PDF',
+        too_large: `请选择不超过 ${attachmentLimitLabel.value}的 PDF`,
         invalid: '文件内容与 PDF 格式不符，请重新选择',
       };
       error.value = messages[status] ?? '无法读取 PDF，请确认文件已下载后重试';

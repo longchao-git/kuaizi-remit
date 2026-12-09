@@ -33,6 +33,42 @@ final class YabandRemitWorkflowTest extends TestCase
         ]))]);
     }
 
+    public function test_material_enforces_provider_limit_and_accepts_two_mib_after_configuration(): void
+    {
+        $member = User::factory()->create();
+        $operator = User::factory()->create(['is_platform_staff' => true, 'platform_role' => 'operations']);
+        $this->link($member);
+        $this->bindSigner();
+        $this->asToken($operator, 'platform', [RemittancePermission::MANAGE_MATERIALS]);
+        $reference = $this->postJson('/api/admin/remittance/materials', [
+            'member_id' => $member->id,
+            'question_id' => 'fixture-attachment-limit',
+            'instruction' => '补交资金来源',
+            'deadline_at' => now()->addHour()->timestamp,
+        ])->assertOk()->json('data.reference');
+        $this->asToken($member);
+        $path = '/app/remittance/materials/'.$reference;
+        $fields = fn (int $length) => [
+            'reply' => '已补资料',
+            'document' => UploadedFile::fake()->createWithContent('receipt.pdf', str_pad("%PDF-1.4\n", $length, 'x')),
+        ];
+        $headers = ['Accept' => 'application/json'];
+        $this->getJson($path)->assertOk()->assertJsonPath('data.max_attachment_bytes', 75000);
+        $this->post($path, $fields(75001), $headers)->assertUnprocessable();
+        Http::assertNothingSent();
+
+        config(['yaband_remit.material_attachment_max_base64_bytes' => '2796204']);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.max_attachment_bytes', 2097152);
+        $this->post($path, $fields(2097153), $headers)->assertUnprocessable();
+        Http::assertNothingSent();
+        Http::fake(['*/api/materials/update' => Http::response($this->reply([
+            'qno' => 'fixture-attachment-limit', 'qno_status_code' => '6002',
+        ]))]);
+        $this->post($path, $fields(2097152), $headers)->assertOk()->assertJsonPath('data.status', '6002');
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/api/materials/update')
+            && strlen($request['data']['document'][0]['attachment']) === 2796204);
+    }
+
     public function test_material_attachment_goes_to_the_registered_question_and_identical_retry_reuses_request_id(): void
     {
         $member = User::factory()->create();

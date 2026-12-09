@@ -11,12 +11,16 @@ use App\Repository\Remittance\RemittanceCouponRepository;
 use App\Repository\Remittance\RemittanceOrderRepository;
 use App\Repository\Remittance\RemittanceQuoteRecordRepository;
 use App\Repository\Remittance\YabandRemitMemberRepository;
+use App\Service\Remittance\Contract\RemittanceChannel;
 use App\Service\Remittance\RemittanceChannels;
 use App\Service\Remittance\RemittanceDeclaration;
+use App\Service\Remittance\RemittanceOrderService;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use JsonException;
 use RuntimeException;
 
@@ -34,6 +38,7 @@ final class MemberCheckoutService
         private DatabaseManager $database,
         private MemberKycService $kyc,
         private YabandWhiteLabelPaymentRequest $whiteLabelPayment,
+        private RemittanceOrderService $orderStatus,
     ) {}
 
     /** 查询结算适配器提供的本人账户，用于下单确认时选择。 */
@@ -58,6 +63,9 @@ final class MemberCheckoutService
     /** 每份已锁定报价只产生一个订单，重试沿用原商户订单号和支付请求编号。 */
     public function submit(
         User $member, string $quoteReference, string $account, string $ip, ?array $declaration = null, ?string $recipientRevision = null,
+        #[\SensitiveParameter] ?array $bankRecipient = null,
+        #[\SensitiveParameter] ?array $fundingCard = null,
+        #[\SensitiveParameter] ?string $applePayToken = null,
     ): Result {
         $quoteReference = strtolower($quoteReference);
         $quote = $this->quotes->findByReference($quoteReference);
@@ -68,6 +76,11 @@ final class MemberCheckoutService
         if (($snapshot['mode'] ?? null) !== 'locked' || ($snapshot['can_submit'] ?? null) !== true) {
             return Result::fail('试算报价不能用于正式下单', 409);
         }
+        $sandboxBank = ($snapshot['sandbox_bank_recipient'] ?? false) === true;
+        $bankCheckout = $sandboxBank || ($snapshot['bank_recipient_at_checkout'] ?? false) === true;
+        $method = $snapshot['payment_method'] ?? '';
+        $cardPayment = $sandboxBank && $method === 'card';
+        $applePay = $bankCheckout && $method === 'applePay';
         try {
             $scope = $this->channels->storedScope($quote->channel_scope);
             if ($scope !== $this->channels->memberScope($member)) {
@@ -77,8 +90,23 @@ final class MemberCheckoutService
             if (! $simulated && $recipientRevision !== null) {
                 return Result::fail('模拟收款人不能用于正式下单', 422);
             }
-            $terms = $this->channels->checkoutTerms($scope);
-            if ($terms === null) {
+            if ($bankCheckout && ! YabandBankCheckout::supports($scope, $method, $sandboxBank)) {
+                return Result::fail('该付款方式暂不可用，请返回重新报价', 409);
+            }
+            if ($bankCheckout !== ($bankRecipient !== null)) {
+                return Result::fail('请选择与报价一致的收款方式', 422);
+            }
+            if ($cardPayment !== ($fundingCard !== null) || $applePay !== ($applePayToken !== null)) {
+                return Result::fail('请提供与报价一致的付款资料', 422);
+            }
+            if ($applePayToken !== null) {
+                $applePayToken = YabandApplePayToken::forProvider($applePayToken);
+                if ($applePayToken === null) {
+                    return Result::fail('Apple Pay 授权资料无效或超出通道长度限制，请重新授权或更换付款方式', 422);
+                }
+            }
+            $terms = $bankCheckout ? null : $this->channels->checkoutTerms($scope);
+            if (! $bankCheckout && $terms === null) {
                 return Result::fail('正式汇款通道尚未开通', 503);
             }
             $channel = $this->channels->resolve($scope);
@@ -94,6 +122,14 @@ final class MemberCheckoutService
             $order = $this->orders->getForQuote((int) $member->id, $quoteReference);
             if ($order !== null && $this->channels->storedScope($order->channel_scope) !== $scope) {
                 return Result::fail('现有订单属于原渠道，请查询原订单', 409);
+            }
+            if ($bankCheckout && $order !== null && $order->provider_trade_id === null) {
+                if (in_array($order->income_code, ['05', '06'], true)) {
+                    return Result::fail('该笔订单未提交成功，请重新报价', 409);
+                }
+            }
+            if ($bankCheckout && $order?->checkoutAwaitingConfirmation()) {
+                return Result::fail('该笔建单结果仍待核对，请在订单中查看', 409, ['reference' => $order->reference]);
             }
             $declaration = RemittanceDeclaration::validate($declaration ?? $order?->declaration ?? $quote->declaration ?? []);
             if ($order?->declaration !== null && $order->declaration !== $declaration) {
@@ -131,10 +167,14 @@ final class MemberCheckoutService
             if ($this->quoteExpired($snapshot)) {
                 return Result::fail('锁汇已过期，请重新报价', 409);
             }
-            $prepared = $terms->prepare($member, [
-                ...$snapshot, 'declaration' => $declaration,
-                ...($simulated ? ['simulation_recipient_revision' => $recipientRevision] : []),
-            ], $account, $ip);
+            $prepared = $bankCheckout
+                ? app(YabandBankCheckout::class)->prepare(
+                    $snapshot, $bankRecipient, $declaration, $ip, $quoteReference, $fundingCard, $applePayToken,
+                )
+                : $terms->prepare($member, [
+                    ...$snapshot, 'declaration' => $declaration,
+                    ...($simulated ? ['simulation_recipient_revision' => $recipientRevision] : []),
+                ], $account, $ip);
             if ($this->quoteExpired($snapshot)) {
                 return Result::fail('锁汇已过期，请重新报价', 409);
             }
@@ -157,7 +197,11 @@ final class MemberCheckoutService
                 || ($payee['explanation'] ?? '') !== $declaration['explanation']) {
                 throw new YabandException('支付适配器的用途声明与用户确认内容不一致。');
             }
-            $hash = hash_hmac('sha256', json_encode([$account, $prepared['white_label'], $fields], JSON_THROW_ON_ERROR), (string) config('app.key'));
+            // 幂等指纹只核对交易条款，不保留付款卡号、安全码或钱包 Token 的摘要。
+            $termsForHash = $cardPayment || $applePay
+                ? array_diff_key($fields, array_flip(['cardinfo', 'payment_token_object', 'gettoken']))
+                : $fields;
+            $hash = hash_hmac('sha256', json_encode([$account, $prepared['white_label'], $termsForHash], JSON_THROW_ON_ERROR), (string) config('app.key'));
             $recipient = $simulated ? ($prepared['simulation_recipient'] ?? null) : null;
             $order ??= $this->reserve((int) $member->id, $quoteReference, $snapshot, $prepared['white_label'], $hash, $declaration, $scope, $recipient);
             if ($order instanceof Result) {
@@ -175,21 +219,76 @@ final class MemberCheckoutService
             }
             // 等待数据库锁也可能跨越报价有效期，最后一道检查在实际出网前执行。
             if ($this->quoteExpired($snapshot)) {
+                if ($bankCheckout && $order->wasRecentlyCreated) {
+                    $this->database->transaction(function () use ($order): void {
+                        $this->orders->markCheckoutExpired($order);
+                        $this->coupons->syncOrder($order->reference, '05', '00');
+                    });
+                }
+
                 return Result::fail('锁汇已过期，请重新报价', 409);
             }
 
-            $result = $channel->submitPayment([
-                ...$fields, 'order_id' => $order->reference, 'request_id' => $order->payment_request_id,
-            ], $order->white_label);
+            try {
+                $redirect = $fields['redirect_url'] ?? '';
+                if (! $simulated && parse_url($redirect, PHP_URL_PATH) === '/payment/return'
+                    && parse_url($redirect, PHP_URL_QUERY) === null && parse_url($redirect, PHP_URL_FRAGMENT) === null) {
+                    $fields['redirect_url'] = $redirect.'?order='.$order->reference;
+                }
+                $result = $channel->submitPayment([
+                    ...$fields, 'order_id' => $order->reference, 'request_id' => $order->payment_request_id,
+                ], $order->white_label);
+            } catch (YabandException $error) {
+                if ($bankCheckout && $error->explicitRejection && $error->upstreamPath === '/api/whitelable/transaction/payment'
+                    && in_array($error->upstreamCode, [-1002, -1040, -1041], true)) {
+                    $this->database->transaction(function () use ($order): void {
+                        $this->orders->saveProviderState($order, '06', '01', '00');
+                        $this->coupons->syncOrder($order->reference, '06', '00');
+                    });
+
+                    $reason = YabandFailureMessage::forException($error, '该笔订单未获受理');
+
+                    return Result::fail($reason.'。请返回重新报价。', 422);
+                }
+                if ($bankCheckout) {
+                    return $this->unconfirmedBankOrder($order, 503, $error);
+                }
+                throw $error;
+            }
             $trade = $result['trade_id'] ?? null;
             $url = $result['url'] ?? null;
-            if (! $this->paymentMatches($result, $order, $link->uid)) {
+            try {
+                $confirmed = $this->confirmPayment($result, $order, $link->uid, $channel, $bankCheckout);
+            } catch (YabandException $error) {
+                return $this->unconfirmedBankOrder($order, 502, $error);
+            } catch (LockTimeoutException) {
+                return $this->unconfirmedBankOrder($order, 502);
+            }
+            if ($confirmed === null) {
+                if ($bankCheckout) {
+                    return $this->unconfirmedBankOrder($order, 502);
+                }
+
                 return Result::fail('雅本支付响应与本地订单不匹配，请查询处理结果', 502);
             }
             if (RemittanceChannels::isSimulated($scope)
                 || ! is_string($url) || strlen($url) > 2048 || ! filter_var($url, FILTER_VALIDATE_URL)
                 || parse_url($url, PHP_URL_SCHEME) !== 'https' || parse_url($url, PHP_URL_USER) !== null) {
                 $url = null;
+            }
+            $noPayableLink = $bankCheckout && ($url === null || ! $this->canPay($result) || ! $this->canPay($confirmed));
+            if ($noPayableLink || $applePay) {
+                // 已核对的交易编号可用于后续查单，未确认可支付时不保存付款链接。
+                $this->orders->savePayment($order, $trade, $noPayableLink ? null : $url);
+                if ($cardPayment || $applePay) {
+                    // 卡或钱包支付可以直接返回交易号。通过查单更新状态，单凭建单响应不能确认付款。
+                    $status = $this->orderStatus->refresh($order->reference);
+                    if ($status->isSuccess()) {
+                        return $this->success($order->refresh());
+                    }
+                }
+
+                return $this->unconfirmedBankOrder($order, 502);
             }
             $this->orders->savePayment($order, $trade, $url);
 
@@ -209,12 +308,56 @@ final class MemberCheckoutService
         return ! is_int($snapshot['expires_at'] ?? null) || $snapshot['expires_at'] <= now()->timestamp;
     }
 
-    /** 先核对订单与交易，返回付款会员、金额或币种时继续核对，金额不经浮点转换。 */
-    private function paymentMatches(array $result, RemittanceOrder $order, string $uid): bool
+    /** 记录本地追踪编号及数值状态，供雅本排查未确认的建单。 */
+    private function unconfirmedBankOrder(RemittanceOrder $order, int $status, ?YabandException $error = null): Result
+    {
+        Log::warning('雅本白标银行卡建单结果待核对。', [
+            'order_reference' => $order->reference,
+            'payment_request_id' => $order->payment_request_id,
+            'upstream_http_status' => $error?->upstreamHttpStatus,
+            'upstream_code' => $error?->upstreamCode,
+        ]);
+
+        return Result::fail('建单结果待核对，请在订单中查看', $status, ['reference' => $order->reference]);
+    }
+
+    /** 白标银行卡建单返回的订单号不同时，查单核对原编号和归属后才关联交易。 */
+    private function confirmPayment(array $result, RemittanceOrder $order, string $uid, RemittanceChannel $channel, bool $bankCheckout): ?array
+    {
+        if (! $this->paymentIdentityMatches($result, $order, $uid, $bankCheckout)) {
+            return null;
+        }
+        if (($result['order_id'] ?? null) === $order->reference) {
+            return $result;
+        }
+        if (! $bankCheckout) {
+            return null;
+        }
+
+        $reply = $channel->queryTransaction((string) Str::uuid(), $result['trade_id'], true);
+        $transaction = $reply['transaction_info'] ?? null;
+        if (! is_array($transaction) || ($transaction['order_id'] ?? null) !== $order->reference
+            || ($transaction['trade_id'] ?? null) !== $result['trade_id']
+            || ! $this->paymentIdentityMatches($transaction, $order, $uid, true)) {
+            return null;
+        }
+
+        return $transaction;
+    }
+
+    /** 白标银行卡核对商户、会员及金额，旧适配器仍兼容可选响应字段。 */
+    private function paymentIdentityMatches(array $result, RemittanceOrder $order, string $uid, bool $bankCheckout): bool
     {
         $trade = $result['trade_id'] ?? null;
-        if (($result['order_id'] ?? null) !== $order->reference || ! is_string($trade) || trim($trade) === '' || strlen($trade) > 64) {
+        if (! is_string($trade) || trim($trade) === '' || strlen($trade) > 64) {
             return false;
+        }
+        if ($bankCheckout) {
+            $mid = $result['mid'] ?? null;
+            if ((! is_string($mid) && ! is_int($mid)) || (string) $mid !== (string) config('yaband_remit.mid')
+                || ! isset($result['uid'], $result['amount'], $result['currency'])) {
+                return false;
+            }
         }
         if (array_key_exists('uid', $result)) {
             $responseUid = $result['uid'];
@@ -228,6 +371,16 @@ final class MemberCheckoutService
         }
 
         return ! array_key_exists('currency', $result) || $result['currency'] === 'EUR';
+    }
+
+    /** 仅可付款且没有退款的订单能打开付款页，已付款提示也会阻止跳转。 */
+    private function canPay(array $result): bool
+    {
+        $income = $result['income_status'] ?? null;
+
+        return in_array($result['income_status_code'] ?? null, ['02', '03'], true)
+            && ($result['refund_status_code'] ?? null) === '00'
+            && (! is_string($income) || strcasecmp(trim($income), 'paid') !== 0);
     }
 
     /** 在会员事务锁内保留订单和优惠券，禁止注销通过后新建汇款。 */
@@ -280,6 +433,10 @@ final class MemberCheckoutService
         $payable = ! RemittanceChannels::isSimulated($this->channels->storedScope($order->channel_scope))
             && in_array($order->income_code, ['02', '03'], true) && $order->refund_code === '00';
 
-        return Result::success(['reference' => $order->reference, 'payment_url' => $payable ? $order->payment_url : null]);
+        return Result::success([
+            'reference' => $order->reference,
+            'payment_url' => $payable ? $order->payment_url : null,
+            'income_code' => $order->income_code,
+        ]);
     }
 }

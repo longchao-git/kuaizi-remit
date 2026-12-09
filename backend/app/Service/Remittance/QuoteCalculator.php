@@ -6,6 +6,10 @@ use InvalidArgumentException;
 
 final class QuoteCalculator
 {
+    public const MIN_PRINCIPAL_MINOR = 10;
+
+    public const MAX_PRINCIPAL_MINOR = 99_999_999_900;
+
     /** 根据已选规则计算欧元付款费用和人民币预计到账金额。 */
     public function calculate(
         int $principalMinor,
@@ -18,7 +22,7 @@ final class QuoteCalculator
         string $etaAtOrAbove,
         string $paymentNotice,
     ): array {
-        if ($principalMinor < 1 || $principalMinor > 99_999_999_900
+        if ($principalMinor < self::MIN_PRINCIPAL_MINOR || $principalMinor > self::MAX_PRINCIPAL_MINOR
             || $rateTenThousandths < 1 || $rateTenThousandths > 1_000_000
             || $baseFeeMinor < 0 || $baseFeeMinor > 1_000_000
             || $discountMinor < 0 || $discountMinor > $baseFeeMinor

@@ -12,6 +12,7 @@ use App\Repository\Remittance\RemittanceCouponRepository;
 use App\Repository\Remittance\RemittanceOrderRepository;
 use App\Repository\Remittance\RemittanceQuoteRecordRepository;
 use App\Repository\Remittance\RemittanceRuleRepository;
+use App\Service\Remittance\Yaband\YabandBankCheckout;
 use App\Service\Remittance\Yaband\YabandException;
 use App\Service\Remittance\Yaband\YabandReferenceRateService;
 use Illuminate\Container\Attributes\Singleton;
@@ -50,10 +51,22 @@ final class MemberQuoteService
             }
         }
 
+        $referenceRate = null;
         try {
             $scope = $this->channels->memberScope($account);
-            $locked = $this->channels->rateLock($scope)?->lock($member, $input);
-        } catch (YabandException) {
+            $isBank = $input['payout_method'] === 'bank';
+            $sandbox = $isBank && YabandBankCheckout::sandboxEnabled($scope);
+            $idealFee = $isBank ? YabandBankCheckout::idealFee($scope, $sandbox) : null;
+            $applePayFee = $isBank ? YabandBankCheckout::productionApplePayFee($scope) : null;
+            if ($input['payment_method'] === YabandBankCheckout::METHOD && $idealFee === null) {
+                return Result::fail('iDEAL 付款暂不可用，请选择其他方式。', 409);
+            }
+            $bankCheckout = $isBank && YabandBankCheckout::supports($scope, $input['payment_method'], $sandbox);
+            $locked = $bankCheckout ? null : $this->channels->rateLock($scope)?->lock($member, $input);
+            if ($bankCheckout) {
+                $referenceRate = $this->referenceRates->current();
+            }
+        } catch (YabandException|LockTimeoutException) {
             return Result::fail('当前汇款渠道无法锁定汇率，请核对配置或稍后再试。', ErrorCode::QUOTE_UNAVAILABLE);
         }
         if ($locked !== null) {
@@ -63,8 +76,8 @@ final class MemberQuoteService
                 return Result::fail('锁汇结果无效，请重新报价。', ErrorCode::QUOTE_UNAVAILABLE);
             }
         }
-        $referenceRate = null;
-        if ($locked === null && config('yaband_remit.reference_rate_enabled') === true) {
+        if ($locked === null && $referenceRate === null
+            && ($idealFee !== null || $applePayFee !== null || config('yaband_remit.reference_rate_enabled') === true)) {
             try {
                 $referenceRate = $this->referenceRates->current();
             } catch (YabandException|LockTimeoutException) {
@@ -87,9 +100,15 @@ final class MemberQuoteService
             testSimulation: $scope === RemittanceChannels::TEST_SMS && ! $fullLocalTesting,
             includePaymentOptions: true,
             allowSimulationFallback: $fullLocalTesting,
+            idealFee: $idealFee,
+            applePayFee: $applePayFee,
         );
         if ($quote->isFail()) {
-            $message = $quote->getMsg() === '请先配置汇款规则' ? '汇款规则尚未配置。' : '当前无法获取有效汇率，请稍后再试。';
+            $message = match ($quote->getMsg()) {
+                '请先配置汇款规则' => '汇款规则尚未配置。',
+                '该付款方式尚未配置费率' => '该付款方式尚未配置费率，请选择其他方式。',
+                default => '当前无法获取有效汇率，请稍后再试。',
+            };
 
             return Result::fail($message, ErrorCode::QUOTE_UNAVAILABLE);
         }
@@ -97,15 +116,21 @@ final class MemberQuoteService
         $selected = $quote->getData();
         $paymentOptions = $selected['payment_options'];
         unset($selected['payment_options']);
+        $canSubmit = $locked !== null || $bankCheckout;
         $record = $this->records->record($member, [
             ...$selected,
             'payment_method' => $input['payment_method'],
             'payout_method' => $input['payout_method'],
-            'mode' => $locked === null ? 'local_estimate' : 'locked',
-            'can_submit' => $locked !== null,
+            'mode' => $canSubmit ? 'locked' : 'local_estimate',
+            'can_submit' => $canSubmit,
             'coupon_id' => $coupon?->id,
             ...($referenceRate === null ? [] : ['rate_source' => 'yaband_reference', 'reference_rate_observed_at' => $referenceRate['observed_at']]),
             ...($locked === null ? [] : ['provider_lock_reference' => $locked['reference'], 'expires_at' => $locked['expires_at']]),
+            ...($bankCheckout ? [
+                'bank_recipient_at_checkout' => true,
+                'expires_at' => $referenceRate['observed_at'] + YabandBankCheckout::QUOTE_LIFETIME_SECONDS,
+            ] : []),
+            ...($bankCheckout && $sandbox ? ['sandbox_bank_recipient' => true] : []),
         ], $scope);
         $clientQuote = $record->snapshot;
         unset($clientQuote['source_rate_ten_thousandths'], $clientQuote['spread_basis_points'], $clientQuote['provider_lock_reference']);

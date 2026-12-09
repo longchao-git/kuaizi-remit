@@ -155,6 +155,8 @@ final class RemittanceRuleService
         bool $testSimulation = false,
         bool $includePaymentOptions = false,
         bool $allowSimulationFallback = false,
+        ?int $idealFee = null,
+        ?int $applePayFee = null,
     ): Result {
         $rule = $testSimulation ? null : $this->rules->findByKey('quote');
         if (! $testSimulation && ! $allowSimulationFallback && $rule === null) {
@@ -162,12 +164,22 @@ final class RemittanceRuleService
         }
 
         $settings = $rule?->settings ?? self::SIMULATION_RULE;
+        if ($idealFee !== null) {
+            $settings['payment']['ideal'] = ['basis_points' => $idealFee];
+        }
+        if ($applePayFee !== null) {
+            $settings['payment']['applePay']['basis_points'] = $applePayFee;
+        }
         $spread = $settings['spread_basis_points'] ?? 0;
         $customerRate = intdiv($rate * (10_000 - $spread) + 5_000, 10_000);
         if ($customerRate < 1) {
             return Result::fail('点差调整后的汇率无效，请检查点差设置。', 409);
         }
-        $payment = $settings['payment'][$input['payment_method']];
+        $payment = $settings['payment'][$input['payment_method']] ?? null;
+        $basisPoints = $payment['basis_points'] ?? null;
+        if (! is_int($basisPoints) || $basisPoints < 0 || $basisPoints > 10_000) {
+            return Result::fail('该付款方式尚未配置费率', 409);
+        }
         $eta = $settings['eta'][$input['payout_method']];
         $discount = $settings['first_order_free'] && $simulateFirstOrder
             ? $settings['base_fee_minor']
@@ -178,7 +190,7 @@ final class RemittanceRuleService
             $customerRate,
             $settings['base_fee_minor'],
             $discount,
-            $payment['basis_points'],
+            $basisPoints,
             $eta['threshold_minor'],
             $eta['below'],
             $eta['at_or_above'],
@@ -209,7 +221,7 @@ final class RemittanceRuleService
     private function paymentOptions(array $quote, array $payment): array
     {
         $options = [];
-        foreach (['sepa', 'applePay', 'card'] as $method) {
+        foreach (['sepa', 'applePay', 'card', 'ideal'] as $method) {
             $basisPoints = $payment[$method]['basis_points'] ?? null;
             if (! is_int($basisPoints) || $basisPoints < 0 || $basisPoints > 10_000) {
                 continue;

@@ -5,6 +5,7 @@ namespace App\Controller\Common;
 use App\Common\ResponseResult;
 use App\Controller\AbstractController;
 use App\Service\Remittance\MemberQuoteService;
+use App\Service\Remittance\QuoteCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,8 +15,11 @@ final class MemberQuoteController extends AbstractController
     public function __invoke(Request $request, MemberQuoteService $quotes): JsonResponse
     {
         $input = $request->validate([
-            'principal_minor' => ['required', 'integer:strict', 'between:10000,99999999900'],
-            'payment_method' => ['required', 'in:sepa,applePay,card'],
+            'principal_minor' => [
+                'required', 'integer:strict',
+                'between:'.QuoteCalculator::MIN_PRINCIPAL_MINOR.','.QuoteCalculator::MAX_PRINCIPAL_MINOR,
+            ],
+            'payment_method' => ['required', 'in:sepa,applePay,card,ideal'],
             'payout_method' => ['required', 'in:wechat,bank'],
             'rate_ten_thousandths' => ['prohibited'],
             'simulate_first_order' => ['prohibited'],

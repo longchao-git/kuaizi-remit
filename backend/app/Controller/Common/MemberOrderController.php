@@ -8,6 +8,7 @@ use App\Controller\AbstractController;
 use App\Service\Remittance\RemittanceChannels;
 use App\Service\Remittance\RemittanceOrderService;
 use App\Service\Remittance\Yaband\MemberCheckoutService;
+use App\Service\Remittance\Yaband\YabandApplePayToken;
 use App\Service\System\TestSmsLogin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,12 +52,28 @@ final class MemberOrderController extends AbstractController
     public function checkout(Request $request, MemberCheckoutService $checkout): JsonResponse
     {
         $input = $request->validate([
-            'quote_reference' => ['required', 'uuid'], 'payout_account' => ['required', 'uuid'], 'declaration' => ['sometimes', 'array'],
+            'quote_reference' => ['required', 'uuid'],
+            'payout_account' => ['required_without:bank_recipient', 'prohibits:bank_recipient', 'uuid'],
+            'declaration' => ['sometimes', 'array'],
             'simulation_recipient_revision' => ['sometimes', 'uuid'],
+            'bank_recipient' => ['sometimes', 'required', 'array:first_name,last_name,account,phone,platform'],
+            'bank_recipient.first_name' => ['required_with:bank_recipient', 'string', 'max:64'],
+            'bank_recipient.last_name' => ['required_with:bank_recipient', 'string', 'max:64'],
+            'bank_recipient.account' => ['required_with:bank_recipient', 'string', 'regex:/\A[0-9]{12,25}\z/'],
+            'bank_recipient.phone' => ['required_with:bank_recipient', 'string', 'regex:/\A1[0-9]{10}\z/'],
+            'bank_recipient.platform' => ['required_with:bank_recipient', 'in:android,ios,web'],
+            'funding_card' => ['sometimes', 'required', 'prohibits:apple_pay_token', 'array:card_holder,card_number,expiration_month,expiration_year,cvc'],
+            'funding_card.card_holder' => ['required_with:funding_card', 'string', 'max:64'],
+            'funding_card.card_number' => ['required_with:funding_card', 'string', 'regex:/\A[0-9]{12,19}\z/'],
+            'funding_card.expiration_month' => ['required_with:funding_card', 'string', 'regex:/\A(?:0[1-9]|1[0-2])\z/'],
+            'funding_card.expiration_year' => ['required_with:funding_card', 'string', 'regex:/\A[0-9]{4}\z/'],
+            'funding_card.cvc' => ['required_with:funding_card', 'string', 'regex:/\A[0-9]{3}\z/'],
+            'apple_pay_token' => ['sometimes', 'required', 'string', 'max:'.YabandApplePayToken::MAX_INPUT_BYTES],
         ]);
         $result = $checkout->submit(
-            $request->user(), $input['quote_reference'], strtolower($input['payout_account']), $request->ip() ?? '',
+            $request->user(), $input['quote_reference'], strtolower($input['payout_account'] ?? ''), $request->ip() ?? '',
             $input['declaration'] ?? null, $input['simulation_recipient_revision'] ?? null,
+            $input['bank_recipient'] ?? null, $input['funding_card'] ?? null, $input['apple_pay_token'] ?? null,
         );
 
         return $result->isSuccess() ? $this->success($result->getData()) : ResponseResult::json($result, $result->getCode());

@@ -100,6 +100,7 @@
 | GET | `/app/remittance/materials` | — | 本人补件任务列表 |
 | GET | `/app/remittance/materials/{reference}` | — | 本人补件详情 |
 | POST | `/app/remittance/materials/{reference}` | 12/分 | 提交补件回复（multipart） |
+| GET | `/app/account/data-export` | 3/分 | 下载本人账户摘要及订单 JSON |
 
 `GET /app/kyc/status` 响应：
 
@@ -168,7 +169,7 @@
 
 | 字段 | 约束 |
 | --- | --- |
-| `principal_minor` | 整数，`10000`–`99999999900`（€100–€999,999,999） |
+| `principal_minor` | 整数欧分，`10`–`99999999900`（€0.10–€999,999,999） |
 | `payment_method` | `sepa` / `applePay` / `card` |
 | `payout_method` | `wechat` / `bank` |
 | `coupon_id` | 可选，本人可用券 |
@@ -263,7 +264,9 @@
 }
 ```
 
-响应：`{"reference":"uuid","payment_url":"https://..."}`。
+白标银行卡报价带 `bank_recipient_at_checkout=true` 时，以 `bank_recipient` 对象提交本笔收款资料。对象含 `first_name`、`last_name`、`account`、`phone` 及 `platform`，对应持卡人姓名、银联卡号、收款手机号和客户端平台。Apple Pay 同时提交 `apple_pay_token`，值为 PassKit `paymentData` 的 Base64 编码。服务器按该商户配置转换并校验最终发送给雅本的 Token。
+
+成功响应包含 `reference`、可空的 `payment_url` 和 `income_code`。Apple Pay 以核实后的 `income_code=00` 确认入账成功。
 
 ### POST `/app/remittance/orders/{reference}/refresh`
 
@@ -462,6 +465,8 @@
 ```json
 { "principal_minor": 100000, "rate_ten_thousandths": 80540, "payment_method": "sepa", "payout_method": "wechat", "simulate_first_order": false }
 ```
+
+`principal_minor` 与会员报价使用同一范围，最小值为 10 欧分（€0.10）。
 
 `POST /admin/remittance/margin-preview`：
 

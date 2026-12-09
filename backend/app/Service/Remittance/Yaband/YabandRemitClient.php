@@ -103,7 +103,7 @@ final class YabandRemitClient implements RemittanceChannel
     }
 
     /** 按订单的实际模式校验字段表及JSON序列化，不把旧机构示例当白标请求。 */
-    public function submitPayment(array $data, bool $whiteLabel): array
+    public function submitPayment(#[\SensitiveParameter] array $data, bool $whiteLabel): array
     {
         if (! $whiteLabel) {
             $data = $this->institutionPayment->build($data);
@@ -161,7 +161,7 @@ final class YabandRemitClient implements RemittanceChannel
     }
 
     /** 对业务请求签名并核对响应归属，参考汇率可要求保留小数文本。 */
-    private function send(string $path, array $data, bool $preserveDecimals = false): array
+    private function send(string $path, #[\SensitiveParameter] array $data, bool $preserveDecimals = false): array
     {
         if (! app()->bound(YabandRemitSigner::class)) {
             throw new YabandException('雅本汇款项目签名尚未配置。');

@@ -11,6 +11,7 @@ use App\Repository\Remittance\YabandMaterialRequestRepository;
 use App\Repository\Remittance\YabandRemitMemberRepository;
 use App\Service\Notification\MemberNotificationService;
 use App\Service\Remittance\Yaband\MemberMaterialReminder;
+use App\Service\Remittance\Yaband\YabandBankCheckout;
 use App\Service\Remittance\Yaband\YabandException;
 use App\Service\Remittance\Yaband\YabandFailureMessage;
 use Carbon\CarbonImmutable;
@@ -341,8 +342,12 @@ final class RemittanceOrderService
                 'channel_fee_minor', 'total_payable_minor', 'eta',
             ]));
             if ($paymentDetails) {
+                // 雅本沙箱的支付超时从建单起算，沿用订单已有的创建时间。
+                $paymentExpiresAt = $order->usesBankRecipientAtCheckout()
+                    ? $order->created_at->timestamp + YabandBankCheckout::PAYMENT_TIMEOUT_MINUTES * 60
+                    : ($order->quote_snapshot['expires_at'] ?? 0);
                 $result['payment_url'] = ! $simulated && in_array($order->income_code, ['02', '03'], true)
-                    && $order->refund_code === '00' && ($order->quote_snapshot['expires_at'] ?? 0) > now()->timestamp
+                    && $order->refund_code === '00' && $paymentExpiresAt > now()->timestamp
                     ? $order->payment_url : null;
             }
         }
@@ -357,6 +362,9 @@ final class RemittanceOrderService
     /** 状态含义分别呈现，退款取消和未识别状态不显示为资金完成。 */
     public function statusLabel(RemittanceOrder $order): string
     {
+        if ($order->checkoutAwaitingConfirmation()) {
+            return '建单结果待核对';
+        }
         if (! $this->supportedState($order->income_code, $order->outgoing_code, $order->refund_code)) {
             return '等待核对状态';
         }

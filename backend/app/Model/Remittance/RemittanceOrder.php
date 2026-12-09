@@ -34,6 +34,20 @@ final class RemittanceOrder extends Model
 {
     protected $table = 'remittance_orders';
 
+    /** 本笔白标收款卡随建单提交，兼容原银行卡沙箱订单。 */
+    public function usesBankRecipientAtCheckout(): bool
+    {
+        return ($this->quote_snapshot['bank_recipient_at_checkout'] ?? false) === true
+            || ($this->quote_snapshot['sandbox_bank_recipient'] ?? false) === true;
+    }
+
+    /** 雅本尚未确认该白标银行卡订单的可付款状态。 */
+    public function checkoutAwaitingConfirmation(): bool
+    {
+        return $this->usesBankRecipientAtCheckout()
+            && $this->income_code === '02' && $this->payment_url === null && $this->provider_checked_at === null;
+    }
+
     protected function casts(): array
     {
         return [

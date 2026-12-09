@@ -9,6 +9,7 @@ use DateTimeInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Str;
 
 /** @extends AbstractRepository<RemittanceOrder> */
@@ -43,6 +44,14 @@ final class RemittanceOrderRepository extends AbstractRepository
         return $this->filtered($member, $reference, $filters)
             ->when($status !== null, fn ($query) => $query->whereRaw("($status)"))
             ->orderByDesc('id')->paginate(20, page: $page);
+    }
+
+    /** @return LazyCollection<int, RemittanceOrder> */
+    public function forMemberExport(int $member, ?string $simulationScope): LazyCollection
+    {
+        $query = $this->filtered($member, null, ['simulation_scope' => $simulationScope]);
+
+        return $query->where('id', '<=', (int) $query->max('id'))->lazyById(250);
     }
 
     /** 汇总指定下单期间已下发的本人订单本金，不计模拟或已发生退款的订单。 */
@@ -225,6 +234,12 @@ final class RemittanceOrderRepository extends AbstractRepository
     public function savePayment(RemittanceOrder $order, string $trade, ?string $url): void
     {
         $order->forceFill(['provider_trade_id' => $trade, 'payment_url' => $url])->saveOrFail();
+    }
+
+    /** 本笔报价在实际请求发送前过期，只记录本地终态。 */
+    public function markCheckoutExpired(RemittanceOrder $order): void
+    {
+        $order->forceFill(['income_code' => '05'])->saveOrFail();
     }
 
     public function saveProviderState(RemittanceOrder $order, string $income, string $outgoing, string $refund, array $rates = []): void
