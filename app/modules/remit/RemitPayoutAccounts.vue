@@ -1,7 +1,7 @@
 <template>
   <RemitRefreshScroll class="verified-accounts-page" :refresh="load">
     <view class="body verified-accounts-content">
-      <text class="payout-note">{{ simulated ? '测试模式 · 请使用模拟姓名和账号尾号' : '仅支持实名认证用户本人的微信支付或中国银行卡。' }}</text>
+      <text class="payout-note">{{ simulated ? '测试模式 · 请使用模拟姓名和账号尾号' : '银联卡建单成功后，收款人会自动保存到这里。' }}</text>
       <RemitSimulatedRecipients v-if="simulated" ref="recipients" :preferred-method="preferredMethod" @expired="emit('expired')" />
       <view v-for="group in groups" :key="group.method" class="payout-group">
         <text class="payout-group-title">{{ group.title }}</text>
@@ -14,10 +14,14 @@
             </view>
             <view class="payout-account-label">
               <text class="block">{{ account.label }}</text>
-              <text class="description">{{ account.relationship === '01' ? '模拟本人账户' : '本人已核验账户' }}</text>
+              <text class="description">{{ account.detail }}</text>
             </view>
           </view>
-          <text v-if="!group.accounts.length" class="description">暂无已核验账户</text>
+          <text v-if="!group.accounts.length" class="description">{{ group.emptyLabel }}</text>
+          <view v-if="group.page && group.totalPages && group.totalPages > 1" class="line payout-pages">
+            <button class="text-button" :disabled="loading || group.page <= 1" @tap="load(group.page - 1)">上一页</button>
+            <button class="text-button" :disabled="loading || group.page >= group.totalPages" @tap="load(group.page + 1)">下一页</button>
+          </view>
         </template>
       </view>
       <view class="payout-group">
@@ -38,13 +42,16 @@ import { UnauthorizedError } from '@/request/http';
 import { getErrorMessage } from '@/shared/utils/error';
 import RemitRefreshScroll from './RemitRefreshScroll.vue';
 import RemitSimulatedRecipients from './RemitSimulatedRecipients.vue';
-import { listPayoutAccounts, type PayoutAccount } from './payoutAccounts';
+import { bankRecipientRelationships, listPayoutAccounts, listSavedBankCards } from './payoutAccounts';
 import { useRemitLoading } from './useRemitLoading';
 
 interface AccountGroup {
   method: 'bank' | 'wechat';
   title: string;
-  accounts?: PayoutAccount[];
+  emptyLabel: string;
+  accounts?: { reference: string; label: string; detail: string }[];
+  page?: number;
+  totalPages?: number;
   error?: string;
 }
 
@@ -52,20 +59,46 @@ const emit = defineEmits<{ expired: [] }>();
 const props = defineProps<{ pageVisible: boolean; simulated?: boolean; preferredMethod: 'bank' | 'wechat' }>();
 const recipients = ref<InstanceType<typeof RemitSimulatedRecipients>>();
 const groups = ref<AccountGroup[]>([
-  { method: 'wechat', title: '我的微信支付' },
-  { method: 'bank', title: '我的国内银行卡' },
+  { method: 'wechat', title: '我的微信支付', emptyLabel: '暂无已核验账户' },
+  props.simulated
+    ? { method: 'bank', title: '我的国内银行卡', emptyLabel: '暂无已核验账户' }
+    : { method: 'bank', title: '常用收款人', emptyLabel: '暂无常用收款人' },
 ]);
 const loading = ref(false);
 let active = true;
 
 useRemitLoading(() => loading.value && props.pageVisible);
 
-async function load() {
+async function load(page?: number) {
   if (!active || loading.value) return;
   loading.value = true;
+  const targets = page === undefined ? groups.value : groups.value.filter(group => group.method === 'bank');
   const [results] = await Promise.all([
-    Promise.allSettled(groups.value.map(group => listPayoutAccounts(group.method))),
-    recipients.value?.load(),
+    Promise.allSettled(targets.map(async (group) => {
+      if (group.method === 'bank' && !props.simulated) {
+        const cards = await listSavedBankCards(page);
+        return {
+          accounts: cards.list.map(card => ({
+            reference: card.reference,
+            label: `${card.last_name} ${card.first_name} · ${card.masked_account}`,
+            detail: bankRecipientRelationships[card.relationship],
+          })),
+          page: cards.page,
+          totalPages: cards.total_pages,
+        };
+      }
+      const accounts = await listPayoutAccounts(group.method);
+      return {
+        accounts: accounts.filter(account => !account.revision).map(account => ({
+          reference: account.reference,
+          label: account.label,
+          detail: account.relationship === '01' ? '模拟本人账户' : '本人已核验账户',
+        })),
+        page: undefined,
+        totalPages: undefined,
+      };
+    })),
+    page === undefined ? recipients.value?.load() : undefined,
   ]);
   if (!active) return;
   loading.value = false;
@@ -74,9 +107,13 @@ async function load() {
     return;
   }
   results.forEach((result, index) => {
-    const group = groups.value[index];
-    group.accounts = result.status === 'fulfilled' ? result.value.filter(account => !account.revision) : undefined;
-    group.error = result.status === 'rejected' ? getErrorMessage(result.reason, '暂无法读取本人到账账户') : undefined;
+    const group = targets[index];
+    if (result.status === 'fulfilled') {
+      Object.assign(group, result.value);
+      group.error = undefined;
+    } else {
+      group.error = getErrorMessage(result.reason, group.method === 'bank' && !props.simulated ? '暂无法读取常用收款人' : '暂无法读取本人到账账户');
+    }
   });
 }
 

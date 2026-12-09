@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $reference
  * @property int $member_id
  * @property string $payout_method
+ * @property string|null $relationship
+ * @property string|null $confirmed_order_reference
  * @property array $details
  * @property string $revision
  */

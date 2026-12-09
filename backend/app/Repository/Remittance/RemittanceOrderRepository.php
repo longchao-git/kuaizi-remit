@@ -219,7 +219,8 @@ final class RemittanceOrderRepository extends AbstractRepository
         $orders = new Collection;
         foreach (array_chunk($references, 500) as $chunk) {
             $orders = $orders->union($this->withoutFixedCodeSimulation()->whereIn('reference', $chunk)
-                ->get(['reference', 'principal_minor', 'income_code', 'outgoing_code', 'refund_code'])->keyBy('reference'));
+                ->get(['reference', 'principal_minor', 'income_code', 'outgoing_code', 'refund_code',
+                    'provider_trade_id', 'provider_checked_at', 'channel_scope'])->keyBy('reference'));
         }
 
         return $orders;

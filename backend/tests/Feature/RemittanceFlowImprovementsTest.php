@@ -90,10 +90,16 @@ final class RemittanceFlowImprovementsTest extends TestCase
 
     public function test_new_migration_can_reapply_without_data_but_refuses_lossy_rollback(): void
     {
+        $confirmedRecipients = require database_path('migrations/2026_12_08_000006_remember_confirmed_bank_recipients.php');
+        $savedCards = require database_path('migrations/2026_12_08_000005_mark_saved_own_bank_drafts.php');
         $migration = require database_path('migrations/2026_11_24_000003_store_remittance_declarations_and_payout_drafts.php');
+        $confirmedRecipients->down();
+        $savedCards->down();
         $migration->down();
         $this->assertFalse(Schema::hasTable('member_payout_account_drafts'));
         $migration->up();
+        $savedCards->up();
+        $confirmedRecipients->up();
         $this->assertTrue(Schema::hasColumn('remittance_orders', 'declaration'));
         $this->asMember(User::factory()->create());
         $this->putJson('/app/remittance/payout-account-drafts/'.Str::uuid(), [
@@ -107,6 +113,40 @@ final class RemittanceFlowImprovementsTest extends TestCase
         }
         $this->assertDatabaseCount('member_payout_account_drafts', 1);
         $this->assertTrue(Schema::hasColumn('remittance_orders', 'declaration'));
+    }
+
+    public function test_saving_an_own_bank_card_draft_encrypts_details_without_adding_a_frequent_recipient(): void
+    {
+        $member = User::factory()->create();
+        $this->asMember($member);
+        $list = '/app/remittance/payout-account-drafts';
+        $reference = (string) Str::uuid();
+        $path = $list.'/'.$reference;
+        $input = [
+            'payout_method' => 'bank', 'relationship' => '01', 'first_name' => 'TEST', 'last_name' => 'ONLY',
+            'account' => '0000000000008877', 'phone' => '10000000000',
+        ];
+        $this->putJson($path, [...$input, 'relationship' => '02'])->assertUnprocessable();
+        $this->putJson($path, [...$input, 'phone' => '123'])->assertUnprocessable();
+        $this->putJson($path, [...$input, 'payout_method' => 'wechat'])->assertUnprocessable();
+        $saved = $this->putJson($path, $input)->assertOk()->assertJsonPath('data.relationship', '01')
+            ->assertJsonPath('data.status', 'pending_verification')->assertJsonPath('data.can_pay', false)
+            ->assertJsonPath('data.masked_account', '****8877')
+            ->assertJsonMissingPath('data.phone')->assertJsonMissingPath('data.account')->json('data');
+        $this->putJson($path, $input)->assertOk()->assertJsonPath('data.revision', $saved['revision']);
+        $this->assertDatabaseCount('member_payout_account_drafts', 1);
+        $raw = MemberPayoutAccountDraft::query()->sole()->getRawOriginal('details');
+        $this->assertStringNotContainsString($input['account'], $raw);
+        $this->assertStringNotContainsString($input['phone'], $raw);
+
+        $this->putJson($list.'/'.Str::uuid(), [
+            'payout_method' => 'bank', 'first_name' => 'LEGACY', 'last_name' => 'ONLY', 'account' => 'fixture-0000',
+        ])->assertOk();
+        $this->getJson($list.'?saved_bank=1')->assertOk()->assertJsonPath('data.total', 0);
+        $this->asMember(User::factory()->create());
+        $this->getJson($list.'?saved_bank=1')->assertOk()->assertJsonPath('data.total', 0);
+        $this->assertDatabaseCount('remittance_orders', 0);
+        Http::assertNothingSent();
     }
 
     public function test_draft_declaration_survives_reload_is_encrypted_and_cannot_be_changed_by_another_member(): void

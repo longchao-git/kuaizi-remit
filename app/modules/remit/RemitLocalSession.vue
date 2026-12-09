@@ -66,7 +66,7 @@
           <button
             v-for="method in paymentComparison" :key="method.value" class="card payout-selection-option"
             :class="{ 'is-selected': paymentEditor === method.value }" :aria-pressed="paymentEditor === method.value"
-            :disabled="busy"
+            :disabled="busy || (method.value === 'applePay' && !applePayAvailable)"
             @tap="paymentEditor = method.value"
           >
             <view class="payout-selection-icon" aria-hidden="true">
@@ -75,7 +75,8 @@
             </view>
             <view class="payout-selection-label">
               <text class="block">{{ method.label }}</text>
-              <view v-if="method.charges" class="selection-detail payment-charges">
+              <text v-if="method.value === 'applePay' && !applePayAvailable" class="selection-detail">请在钱包中添加可用的银行卡</text>
+              <view v-else-if="method.charges" class="selection-detail payment-charges">
                 <text>通道费 €{{ formatAmount(method.charges.channel_fee_minor) }}</text>
                 <text>{{ method.estimated ? '预计合计' : '合计' }} €{{ formatAmount(method.charges.total_payable_minor) }}</text>
               </view>
@@ -132,21 +133,53 @@
       :simulated="member?.simulation_mode" :preferred-method="payoutMethod" @expired="expire" />
     <view v-else-if="payoutSelection" class="payout-selection payout-account-picker session-content">
       <view class="payout-selection-content">
-        <text class="payout-selection-note">{{ payoutSelection.bankRecipient ? '请填写实名认证用户本人的银联卡，创建订单时将核验收款信息。' : member?.simulation_mode ? '测试模式 · 不会扣款' : '仅支持实名认证用户本人的到账账户，付款前将核验账户信息。' }}</text>
+        <text class="payout-selection-note">{{ payoutSelection.bank ? '建单成功后自动保存收款资料，每笔建单时都会核验。' : member?.simulation_mode ? '测试模式 · 不会扣款' : '仅支持实名认证用户本人的到账账户，付款前将核验账户信息。' }}</text>
         <view class="line">
-          <text class="payout-section-title">{{ member?.simulation_mode ? '选择收款人' : (payoutMethod === 'wechat' ? '我的微信收款账户' : '我的银行卡') }}</text>
+          <text class="payout-section-title">{{ payoutSelection.bank || member?.simulation_mode ? '选择收款人' : (payoutMethod === 'wechat' ? '我的微信收款账户' : '我的银行卡') }}</text>
           <button v-if="member?.simulation_mode" class="text-button recipient-manage" :disabled="busy" @tap="payoutAccountsOpen = true">管理收款人</button>
         </view>
-        <view v-if="payoutSelection.bankRecipient" class="card bank-recipient-fields">
-          <text>持卡人姓</text>
-          <input v-model="payoutSelection.bankRecipient.last_name" maxlength="64" placeholder="请输入姓" aria-label="持卡人姓" :disabled="busy" @input="error = ''" />
-          <text>持卡人名</text>
-          <input v-model="payoutSelection.bankRecipient.first_name" maxlength="64" placeholder="请输入名" aria-label="持卡人名" :disabled="busy" @input="error = ''" />
-          <text>银联卡号</text>
-          <input v-model="payoutSelection.bankRecipient.account" type="number" maxlength="25" placeholder="请输入卡号" aria-label="银联卡号" :disabled="busy" @input="error = ''" />
-          <text>收款人手机号</text>
-          <input v-model="payoutSelection.bankRecipient.phone" type="number" maxlength="11" placeholder="请输入 +86 手机号" aria-label="收款人手机号" :disabled="busy" @input="error = ''" />
-        </view>
+        <template v-if="payoutSelection.bank">
+          <view v-if="payoutSelection.bank.cards.list.length" class="payout-selection-options" role="group" aria-label="常用收款人">
+            <text class="payout-section-title">常用收款人</text>
+            <button v-for="card in payoutSelection.bank.cards.list" :key="card.reference" class="card payout-selection-option"
+              :class="{ 'is-selected': payoutSelection.bank.selected === card.reference }"
+              :aria-pressed="payoutSelection.bank.selected === card.reference" :disabled="busy"
+              @tap="selectSavedBankCard(card.reference)">
+              <view class="payout-selection-label">
+                <text class="block">{{ card.last_name }} {{ card.first_name }} · {{ card.masked_account }}</text>
+                <text class="selection-detail">{{ bankRecipientRelationships[card.relationship] }}</text>
+              </view>
+              <view class="payout-selection-mark" aria-hidden="true" />
+            </button>
+            <view v-if="payoutSelection.bank.cards.total_pages > 1" class="bank-card-pages">
+              <button class="text-button" :disabled="busy || payoutSelection.bank.cards.page <= 1"
+                @tap="changeSavedBankPage(-1)">上一页</button>
+              <button class="text-button" :disabled="busy || payoutSelection.bank.cards.page >= payoutSelection.bank.cards.total_pages"
+                @tap="changeSavedBankPage(1)">下一页</button>
+            </view>
+            <button v-if="payoutSelection.bank.selected" class="text-button" :disabled="busy"
+              @tap="selectSavedBankCard('')">填写新收款人</button>
+          </view>
+          <template v-if="!payoutSelection.bank.selected">
+            <text class="payout-section-title">收款人关系</text>
+            <view class="bank-relationship" role="group" aria-label="收款人关系">
+              <button v-for="relationship in bankRelationships" :key="relationship" class="card bank-relationship-option"
+                :class="{ 'is-selected': payoutSelection.bank.relationship === relationship }"
+                :aria-pressed="payoutSelection.bank.relationship === relationship" :disabled="busy"
+                @tap="selectBankRelationship(relationship)">{{ bankRecipientRelationships[relationship] }}</button>
+            </view>
+            <view class="card bank-recipient-fields">
+              <text>持卡人姓</text>
+              <input v-model="payoutSelection.bank.form.last_name" maxlength="64" placeholder="请输入姓" aria-label="持卡人姓" :disabled="busy" @input="error = ''" />
+              <text>持卡人名</text>
+              <input v-model="payoutSelection.bank.form.first_name" maxlength="64" placeholder="请输入名" aria-label="持卡人名" :disabled="busy" @input="error = ''" />
+              <text>银联卡号</text>
+              <input v-model="payoutSelection.bank.form.account" type="number" maxlength="25" placeholder="请输入卡号" aria-label="银联卡号" :disabled="busy" @input="error = ''" />
+              <text>收款人手机号</text>
+              <input v-model="payoutSelection.bank.form.phone" type="number" maxlength="11" placeholder="请输入 +86 手机号" aria-label="收款人手机号" :disabled="busy" @input="error = ''" />
+            </view>
+          </template>
+        </template>
         <view v-else-if="payoutSelection.accounts.length" class="payout-selection-options" role="group" aria-label="到账账户">
           <button
             v-for="account in payoutSelection.accounts"
@@ -170,8 +203,8 @@
           </button>
         </view>
         <RemitEmptyState v-else title="当前没有已核验的本人到账账户" image="/static/remit/bank-card.svg" />
-        <text v-if="!payoutSelection.bankRecipient" class="payout-section-title">其他到账方式</text>
-        <view v-if="!payoutSelection.bankRecipient" class="card payout-selection-option payout-unavailable">
+        <text v-if="!payoutSelection.bank" class="payout-section-title">其他到账方式</text>
+        <view v-if="!payoutSelection.bank" class="card payout-selection-option payout-unavailable">
           <text class="payout-selection-icon" aria-hidden="true">支</text>
           <view class="payout-selection-label"><text class="block">支付宝</text><text class="selection-detail">待开放服务</text></view>
           <text class="pill">即将开放</text>
@@ -179,14 +212,15 @@
       </view>
       <view class="footer">
         <text v-if="error" class="hint offer" role="alert">{{ error }}</text>
-        <button class="primary" :disabled="(!payoutSelection.selected && !payoutSelection.bankRecipient) || busy" @tap="confirmSelectedPayout">使用此到账方式</button>
+        <button class="primary" :disabled="busy || (!payoutSelection.bank && !payoutSelection.selected)"
+          @tap="confirmSelectedPayout">使用此到账方式</button>
       </view>
     </view>
     <RemitOrderConfirmation
       v-else-if="confirmation"
       class="session-content"
       :quote="confirmation.quote"
-      :account-label="confirmation.account?.label ?? '本人银联卡尾号 ' + confirmation.bankRecipient?.account.slice(-4)"
+      :account-label="confirmation.accountLabel"
       :simulated-recipient="Boolean(confirmation.account?.revision)"
       :declaration="confirmation.declaration"
       :busy="busy"
@@ -302,17 +336,16 @@
         <text class="account-avatar">{{ member.userName.slice(0, 1) || '会' }}</text>
         <text class="account-name">{{ member.userName }}</text>
       </view>
-      <view class="account-remittance-summary" role="group" aria-label="汇款额度">
+      <view class="account-remittance-summary" role="group" aria-label="汇款统计">
         <view class="account-summary-column">
           <text class="account-summary-label">{{ accountSummary?.simulated ? '本月模拟汇款' : '本月已汇' }}</text>
           <text v-if="accountSummary" class="account-summary-value">€{{ formatAmount(accountSummary.monthly_sent_principal_minor) }}</text>
           <text v-else class="account-summary-status">{{ accountSummaryLoading ? '查询中' : '暂不可用' }}</text>
           <text class="account-summary-note">按本月下单且已下发统计</text>
         </view>
-        <view class="account-summary-column">
-          <text class="account-summary-label">{{ accountSummary?.simulated ? '模拟剩余额度' : '剩余额度' }}</text>
-          <text v-if="accountSummary?.remaining_limit_minor != null" class="account-summary-value">€{{ formatAmount(accountSummary.remaining_limit_minor) }}</text>
-          <text v-else class="account-summary-status">{{ accountSummary ? '待确认' : accountSummaryLoading ? '查询中' : '暂不可用' }}</text>
+        <view v-if="accountSummary?.remaining_limit_minor != null" class="account-summary-column">
+          <text class="account-summary-label">{{ accountSummary.simulated ? '模拟剩余额度' : '剩余额度' }}</text>
+          <text class="account-summary-value">€{{ formatAmount(accountSummary.remaining_limit_minor) }}</text>
         </view>
       </view>
       <view class="account-links">
@@ -474,7 +507,7 @@ import request, { UnauthorizedError } from '@/request/http';
 import { sessionService } from '@/shared/session/application/SessionService';
 import { formatAmount, formatRemitTimestamp } from './previewOrder';
 import { isRemittanceAmountAllowed, parseRemittanceAmountMinor, remittanceAmountError } from './remittanceAmount';
-import { completeApplePay, requestApplePayToken } from './applePay';
+import { canUseApplePay, completeApplePay, isApplePayDevice, requestApplePayToken } from './applePay';
 import { pendingPaymentReturn } from './paymentReturn';
 import { downloadMemberData } from './memberDataExport';
 import RemitInbox from './RemitInbox.vue';
@@ -492,7 +525,11 @@ import RemitKyc from './RemitKyc.vue';
 import RemitPayoutAccounts from './RemitPayoutAccounts.vue';
 import RemitEmptyState from './RemitEmptyState.vue';
 import ChoiceSheet from '@/components/choice-sheet/ChoiceSheet.vue';
-import { listPayoutAccounts, type PayoutAccount } from './payoutAccounts';
+import {
+  bankRecipientRelationships, listPayoutAccounts, listSavedBankCards,
+  type BankCardInput, type BankRecipient, type BankRecipientRelationship, type PayoutAccount, type SavedBankCard, type SavedBankCardPage,
+} from './payoutAccounts';
+import { showWechatPayoutGuide } from './wechatPayoutGuide';
 import type { MemberCoupon } from './memberCoupon';
 import { declarationError, emptyDeclaration, fundSources, transferPurposes, type RemittanceDeclaration } from './remittanceDeclaration';
 import { pendingNotice, syncMemberPush } from './memberPush';
@@ -547,6 +584,8 @@ const paymentOptions = [
 ] as const;
 const paymentMethod = ref<QuoteEstimate['payment_method']>('sepa');
 const paymentEditor = ref<QuoteEstimate['payment_method']>();
+const applePayDevice = isApplePayDevice();
+const applePayAvailable = ref(false);
 const payoutMethods = [
   { label: '银行卡收款', value: 'bank' },
   { label: '微信收款', value: 'wechat' },
@@ -556,7 +595,8 @@ const payoutMethodChoiceOpen = ref(false);
 const quote = ref<QuoteEstimate>();
 const quoteExpired = ref(false);
 const paymentComparison = computed(() => paymentOptions.filter(method =>
-  method.value !== 'ideal' || quote.value?.payment_options?.ideal || paymentMethod.value === 'ideal',
+  (method.value !== 'applePay' || applePayDevice)
+  && (method.value !== 'ideal' || quote.value?.payment_options?.ideal || paymentMethod.value === 'ideal'),
 ).map((method) => {
   const result = quote.value;
   const quoted = result?.payment_method === method.value;
@@ -584,12 +624,21 @@ const quoteActionLabel = computed(() => {
 });
 const declaration = ref(emptyDeclaration());
 const declarationEditor = ref<{ form: RemittanceDeclaration; quote?: QuoteEstimate }>();
-type BankRecipient = { first_name: string; last_name: string; account: string; phone: string };
-const payoutSelection = ref<{ quote: QuoteEstimate; accounts: PayoutAccount[]; selected: string; bankRecipient?: BankRecipient }>();
+const bankRelationships = ['01', '04', '03', '02', '12'] as const;
+type BankPayoutSelection = {
+  relationship: BankRecipientRelationship;
+  form: BankCardInput;
+  cards: SavedBankCardPage;
+  selected: string;
+};
+const payoutSelection = ref<{ quote: QuoteEstimate; accounts: PayoutAccount[]; selected: string; bank?: BankPayoutSelection }>();
 const confirmation = ref<{
   quote: QuoteEstimate;
+  accountLabel: string;
   account?: PayoutAccount;
   bankRecipient?: BankRecipient;
+  savedBankCard?: SavedBankCard;
+  savedBankPage?: number;
   declaration: RemittanceDeclaration;
 }>();
 const busy = ref(false);
@@ -1226,10 +1275,30 @@ function openPayoutMethodChoice() {
   payoutMethodChoiceOpen.value = true;
 }
 
-function selectPayoutMethod(value: string) {
+async function selectPayoutMethod(value: string) {
   if (!payoutMethodChoiceOpen.value || busy.value) return;
   const selected = payoutMethods.find(method => method.value === value);
   if (!selected) return;
+  if (selected.value === 'wechat' && !member.value?.simulation_mode) {
+    const token = sessionService.getToken();
+    busy.value = true;
+    try {
+      const accounts = await listPayoutAccounts('wechat');
+      if (sessionService.getToken() !== token || !payoutMethodChoiceOpen.value) return;
+      if (!accounts.length) {
+        showWechatPayoutGuide();
+        return;
+      }
+    } catch (reason) {
+      if (sessionService.getToken() !== token || !payoutMethodChoiceOpen.value) return;
+      if (reason instanceof UnauthorizedError) expire();
+      else if (reason instanceof Error && reason.message === '本人收款账户核验尚未开通') showWechatPayoutGuide();
+      else uni.showToast({ title: reason instanceof Error ? reason.message : '暂无法核验微信收款账户', icon: 'none' });
+      return;
+    } finally {
+      busy.value = false;
+    }
+  }
   payoutMethod.value = selected.value;
   if (selected.value !== 'bank' && paymentMethod.value === 'ideal') paymentMethod.value = 'sepa';
   payoutMethodChoiceOpen.value = false;
@@ -1237,12 +1306,18 @@ function selectPayoutMethod(value: string) {
 
 function openPaymentEditor() {
   error.value = '';
-  paymentEditor.value = paymentMethod.value;
+  applePayAvailable.value = canUseApplePay();
+  paymentEditor.value = paymentMethod.value === 'applePay' && !applePayAvailable.value ? 'sepa' : paymentMethod.value;
 }
 
 function savePaymentMethod() {
   const method = paymentEditor.value;
   if (!method || busy.value) return;
+  if (method === 'applePay' && !canUseApplePay()) {
+    applePayAvailable.value = false;
+    error.value = '请在钱包中添加可用的银行卡，或更换付款方式。';
+    return;
+  }
   if (!quote.value || method === paymentMethod.value) {
     paymentMethod.value = method;
     paymentEditor.value = undefined;
@@ -1304,43 +1379,95 @@ function confirmOrder(locked: QuoteEstimate) {
       openDeclaration(locked);
       return;
     }
-    const bankRecipient = usesBankRecipient(locked)
-      ? { ...(confirmation.value?.bankRecipient ?? { first_name: '', last_name: '', account: '', phone: '' }) }
-      : undefined;
-    const accounts = bankRecipient ? [] : await listPayoutAccounts(locked.payout_method);
-    if (quote.value?.record_no !== locked.record_no) return;
+    const token = sessionService.getToken();
+    const prior = payoutSelection.value?.bank;
+    const priorConfirmation = confirmation.value?.quote.record_no === locked.record_no ? confirmation.value : undefined;
+    const priorCard = priorConfirmation?.savedBankCard;
+    const priorRecipient = priorConfirmation?.bankRecipient;
+    const saved = usesBankRecipient(locked) ? await listSavedBankCards(prior?.cards.page ?? priorConfirmation?.savedBankPage) : undefined;
+    const accounts = saved ? [] : await listPayoutAccounts(locked.payout_method);
+    if (sessionService.getToken() !== token || quote.value?.record_no !== locked.record_no) return;
     if (locked.expires_at * 1000 <= Date.now()) {
       throw new Error('锁汇已过期，请重新报价');
     }
     const current = payoutSelection.value?.selected || confirmation.value?.account?.reference;
+    const selectedCard = prior?.selected ?? priorCard?.reference;
     payoutSelection.value = {
       quote: locked,
       accounts,
       selected: accounts.find(account => account.reference === current)?.reference ?? accounts[0]?.reference ?? '',
-      bankRecipient,
+      bank: saved ? {
+        relationship: prior?.relationship ?? priorRecipient?.relationship ?? '01',
+        form: prior?.form ?? {
+          first_name: priorRecipient?.first_name ?? '', last_name: priorRecipient?.last_name ?? '',
+          account: priorRecipient?.account ?? '', phone: priorRecipient?.phone ?? '',
+        },
+        cards: saved,
+        selected: saved.list.find(card => card.reference === selectedCard)?.reference ?? '',
+      } : undefined,
     };
   });
+}
+
+function changeSavedBankPage(direction: number) {
+  return perform(async () => {
+    const bank = payoutSelection.value?.bank;
+    if (!bank) return;
+    const page = bank.cards.page + direction;
+    if (page < 1 || page > bank.cards.total_pages) return;
+    const cards = await listSavedBankCards(page);
+    if (payoutSelection.value?.bank !== bank) return;
+    bank.cards = cards;
+    bank.selected = '';
+  });
+}
+
+function selectBankRelationship(relationship: BankPayoutSelection['relationship']) {
+  const bank = payoutSelection.value?.bank;
+  if (!bank || busy.value) return;
+  bank.relationship = relationship;
+  error.value = '';
+}
+
+function selectSavedBankCard(reference: string) {
+  const bank = payoutSelection.value?.bank;
+  if (!bank || busy.value) return;
+  bank.selected = reference;
+  error.value = '';
 }
 
 function confirmSelectedPayout() {
   return perform(async () => {
     const selection = payoutSelection.value;
     const account = selection?.accounts.find(item => item.reference === selection.selected);
-    if (!selection || (!account && !selection.bankRecipient)) return;
+    if (!selection || (!account && !selection.bank)) return;
     const locked = selection.quote;
     if (quote.value?.record_no !== locked.record_no || !locked.expires_at || locked.expires_at * 1000 <= Date.now()) {
       throw new Error('锁汇已过期，请返回并重新报价');
     }
-    const form = selection.bankRecipient;
-    const bankRecipient = form && {
-      first_name: form.first_name.trim(), last_name: form.last_name.trim(), account: form.account.replace(/\s/g, ''), phone: form.phone.trim(),
-    };
-    if (bankRecipient && (!bankRecipient.first_name || !bankRecipient.last_name || !/^[0-9]{12,25}$/.test(bankRecipient.account)
-      || !/^1[0-9]{10}$/.test(bankRecipient.phone))) {
-      throw new Error('请核对持卡人姓名、银联卡号和收款手机号');
+    const bank = selection.bank;
+    const savedBankCard = bank?.cards.list.find(card => card.reference === bank.selected);
+    let bankRecipient: BankRecipient | undefined;
+    let accountLabel = account?.label ?? '';
+    if (savedBankCard) {
+      accountLabel = `${savedBankCard.last_name} ${savedBankCard.first_name} · ${bankRecipientRelationships[savedBankCard.relationship]} · ${savedBankCard.masked_account}`;
+    }
+    if (bank && !savedBankCard) {
+      const input: BankRecipient = {
+        first_name: bank.form.first_name.trim(),
+        last_name: bank.form.last_name.trim(),
+        account: bank.form.account.replace(/\s/g, ''),
+        phone: bank.form.phone.trim(),
+        relationship: bank.relationship,
+      };
+      if (!input.first_name || !input.last_name || !/^[0-9]{12,25}$/.test(input.account) || !/^1[0-9]{10}$/.test(input.phone)) {
+        throw new Error('请核对持卡人姓名、银联卡号和收款手机号');
+      }
+      bankRecipient = input;
+      accountLabel = `${input.last_name} ${input.first_name} · ${bankRecipientRelationships[input.relationship]} · ****${input.account.slice(-4)}`;
     }
     confirmation.value = {
-      quote: { ...locked }, account, bankRecipient,
+      quote: { ...locked }, accountLabel, account, bankRecipient, savedBankCard, savedBankPage: bank?.cards.page,
       declaration: { ...declaration.value, explanation: declaration.value.explanation.trim() },
     };
     payoutSelection.value = undefined;
@@ -1364,7 +1491,8 @@ function submitOrder(fundingCard?: FundingCard) {
     let paymentWindow: Window | null = null;
     let openedPayment = false;
     // #ifdef H5
-    if (!locked.simulated && !applePay) {
+    const sepaTransfer = locked.payment_method === 'sepa' && usesBankRecipient(locked);
+    if (!locked.simulated && !applePay && !sepaTransfer) {
       paymentWindow = window.open('about:blank', '_blank');
       if (paymentWindow) paymentWindow.opener = null;
     }
@@ -1379,9 +1507,12 @@ function submitOrder(fundingCard?: FundingCard) {
       // #ifdef APP-PLUS
       platform = uni.getSystemInfoSync().platform === 'ios' ? 'ios' : 'android';
       // #endif
+      const bankRecipient = selected.savedBankCard
+        ? { reference: selected.savedBankCard.reference, revision: selected.savedBankCard.revision, platform }
+        : selected.bankRecipient ? { ...selected.bankRecipient, platform } : undefined;
       const order = await request.post<{ reference: string; payment_url?: string | null; income_code?: string }>('app/remittance/orders', {
         quote_reference: locked.record_no, declaration: selected.declaration,
-        ...(selected.bankRecipient ? { bank_recipient: { ...selected.bankRecipient, platform } } : { payout_account: selected.account?.reference }),
+        ...(bankRecipient ? { bank_recipient: bankRecipient } : { payout_account: selected.account?.reference }),
         ...(selected.account?.revision ? { simulation_recipient_revision: selected.account.revision } : {}),
         ...(fundingCard ? { funding_card: fundingCard } : {}),
         ...(applePayToken ? { apple_pay_token: applePayToken } : {}),
@@ -1641,6 +1772,21 @@ onMounted(() => {
 .payout-account-picker .payout-selection-content {
   padding-inline: 40rpx;
 }
+.bank-relationship, .bank-card-pages {
+  display: flex;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+}
+.bank-relationship-option {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 4rpx;
+  font-size: 28rpx;
+}
+.bank-relationship-option.is-selected {
+  border-color: var(--remit-accent);
+  color: var(--remit-accent);
+}
 .bank-recipient-fields {
   display: grid;
   gap: 16rpx;
@@ -1812,7 +1958,8 @@ onMounted(() => {
 }
 .account-remittance-summary {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   align-content: center;
   align-items: start;
   gap: 20rpx;
@@ -1829,7 +1976,7 @@ onMounted(() => {
   gap: 6rpx;
   min-width: 0;
 }
-.account-summary-column:last-child {
+.account-summary-column + .account-summary-column {
   text-align: right;
 }
 .account-summary-label,

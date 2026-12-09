@@ -10,10 +10,12 @@ use App\Service\Remittance\RemittanceOrderReceiptPdf;
 use App\Service\Remittance\RemittanceOrderService;
 use App\Service\Remittance\Yaband\MemberCheckoutService;
 use App\Service\Remittance\Yaband\YabandApplePayToken;
+use App\Service\Remittance\Yaband\YabandBankCheckout;
 use App\Service\System\TestSmsLogin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
 
 final class MemberOrderController extends AbstractController
 {
@@ -78,16 +80,20 @@ final class MemberOrderController extends AbstractController
 
     public function checkout(Request $request, MemberCheckoutService $checkout): JsonResponse
     {
+        $newBankCard = Rule::requiredIf(fn () => $request->has('bank_recipient') && ! $request->filled('bank_recipient.reference'));
         $input = $request->validate([
             'quote_reference' => ['required', 'uuid'],
             'payout_account' => ['required_without:bank_recipient', 'prohibits:bank_recipient', 'uuid'],
             'declaration' => ['sometimes', 'array'],
             'simulation_recipient_revision' => ['sometimes', 'uuid'],
-            'bank_recipient' => ['sometimes', 'required', 'array:first_name,last_name,account,phone,platform'],
-            'bank_recipient.first_name' => ['required_with:bank_recipient', 'string', 'max:64'],
-            'bank_recipient.last_name' => ['required_with:bank_recipient', 'string', 'max:64'],
-            'bank_recipient.account' => ['required_with:bank_recipient', 'string', 'regex:/\A[0-9]{12,25}\z/'],
-            'bank_recipient.phone' => ['required_with:bank_recipient', 'string', 'regex:/\A1[0-9]{10}\z/'],
+            'bank_recipient' => ['sometimes', 'required', 'array:first_name,last_name,account,phone,platform,reference,revision,relationship'],
+            'bank_recipient.reference' => ['sometimes', 'required', 'uuid', 'prohibits:bank_recipient.first_name,bank_recipient.last_name,bank_recipient.account,bank_recipient.phone,bank_recipient.relationship'],
+            'bank_recipient.revision' => ['required_with:bank_recipient.reference', 'uuid', Rule::prohibitedIf(! $request->filled('bank_recipient.reference'))],
+            'bank_recipient.first_name' => [$newBankCard, 'string', 'max:64'],
+            'bank_recipient.last_name' => [$newBankCard, 'string', 'max:64'],
+            'bank_recipient.account' => [$newBankCard, 'string', 'regex:/\A[0-9]{12,25}\z/'],
+            'bank_recipient.phone' => [$newBankCard, 'string', 'regex:/\A1[0-9]{10}\z/'],
+            'bank_recipient.relationship' => ['sometimes', 'required', 'string', Rule::in(YabandBankCheckout::RECIPIENT_RELATIONSHIPS)],
             'bank_recipient.platform' => ['required_with:bank_recipient', 'in:android,ios,web'],
             'funding_card' => ['sometimes', 'required', 'prohibits:apple_pay_token', 'array:card_holder,card_number,expiration_month,expiration_year,cvc'],
             'funding_card.card_holder' => ['required_with:funding_card', 'string', 'max:64'],

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Model\Remittance\MemberPayoutAccountDraft;
 use App\Model\Remittance\RemittanceOrder;
 use App\Model\System\User;
 use App\Repository\Remittance\RemittanceCouponRepository;
@@ -121,6 +122,7 @@ final class YabandBankCheckoutTest extends TestCase
             ->assertOk()->assertJsonPath('data.bank_recipient_at_checkout', true)
             ->assertJsonPath('data.total_payable_minor', 10500)->json('data.record_no');
         $checkout = $this->checkout($quote);
+        $checkout['bank_recipient']['relationship'] = '03';
         $reference = $this->postJson('/app/remittance/orders', $checkout)->assertOk()
             ->assertJsonPath('data.payment_url', null)->assertJsonMissingPath('data.sepa_transfer')->json('data.reference');
         $this->assertSame('Bank Transfer', $this->payment['sub_pay_method']);
@@ -130,6 +132,8 @@ final class YabandBankCheckoutTest extends TestCase
         $this->assertArrayNotHasKey('cardinfo', $this->payment);
         $this->assertArrayNotHasKey('sepa_account', app(YabandRemitMemberRepository::class)->findFor($this->memberId)->statuses);
         $this->assertStringNotContainsString($iban, RemittanceOrder::query()->sole()->getRawOriginal('sepa_transfer'));
+        $this->assertSame($reference, MemberPayoutAccountDraft::query()->sole()->confirmed_order_reference);
+        $this->assertStringNotContainsString($iban, MemberPayoutAccountDraft::query()->sole()->getRawOriginal('details'));
 
         $path = '/app/remittance/orders/'.$reference;
         $transfer = ['beneficiary' => 'Fixture Member', 'iban' => $iban, 'amount_minor' => 10500];
@@ -149,6 +153,41 @@ final class YabandBankCheckoutTest extends TestCase
 
         $this->app['auth']->forgetGuards();
         $this->travel(59)->minutes();
+        $this->getJson($path)->assertOk()->assertJsonMissingPath('data.sepa_transfer');
+    }
+
+    public function test_sepa_transfer_is_available_after_a_later_query_confirms_payment_is_pending(): void
+    {
+        config([
+            'yaband_remit.sepa_checkout_enabled' => true,
+            'yaband_remit.sepa_payment_timeout_minutes' => 60,
+        ]);
+        $iban = 'DE89370400440532013000';
+        $this->kycUser = ['uid' => 101, 'bank_account' => $iban, 'first_name' => 'Fixture', 'last_name' => 'Member'];
+        $this->paymentResponseOverrides = ['url' => null, 'income_status_code' => '01'];
+        $this->queryResponseOverrides = ['trade_id' => 'unavailable-for-verification'];
+
+        $quote = $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'payment_method' => 'sepa'])
+            ->assertOk()->assertJsonPath('data.sandbox_bank_recipient', true)->json('data.record_no');
+        $checkout = $this->checkout($quote);
+        $reference = $this->postJson('/app/remittance/orders', $checkout)->assertStatus(502)->json('data.reference');
+
+        $order = RemittanceOrder::query()->sole();
+        $this->assertSame($iban, $order->sepa_transfer['iban']);
+        $this->assertStringNotContainsString($iban, $order->getRawOriginal('sepa_transfer'));
+        $path = '/app/remittance/orders/'.$reference;
+        $this->getJson($path)->assertOk()->assertJsonPath('data.status_label', '建单结果待核对')
+            ->assertJsonMissingPath('data.sepa_transfer');
+        $this->postJson('/app/remittance/orders', $checkout)->assertConflict();
+
+        $this->queryResponseOverrides = [];
+        $this->postJson($path.'/refresh')->assertOk()->assertJsonPath('data.income_code', '02');
+        $this->getJson($path)->assertOk()->assertJsonPath('data.status_label', '待确认付款')
+            ->assertJsonPath('data.sepa_transfer', ['beneficiary' => 'Fixture Member', 'iban' => $iban, 'amount_minor' => 10500]);
+        $this->postJson('/app/remittance/orders', $checkout)->assertOk()->assertJsonPath('data.reference', $reference);
+        $this->assertSame(1, $this->paymentCount);
+
+        $this->travel(61)->minutes();
         $this->getJson($path)->assertOk()->assertJsonMissingPath('data.sepa_transfer');
     }
 
@@ -176,14 +215,17 @@ final class YabandBankCheckoutTest extends TestCase
         $quote = $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'coupon_id' => $this->couponId])
             ->assertOk()->json('data.record_no');
         $this->rejection = '-5003';
-        $this->postJson('/app/remittance/orders', $this->checkout($quote))->assertUnprocessable()
+        $checkout = $this->checkout($quote);
+        $checkout['bank_recipient']['relationship'] = '02';
+        $this->postJson('/app/remittance/orders', $checkout)->assertUnprocessable()
             ->assertJsonPath('msg', '本次汇款超过账户限额。请返回重新报价。')
             ->assertDontSee('provider detail with private data');
         $order = RemittanceOrder::query()->sole();
         $this->assertSame('06', $order->income_code);
         $this->assertNull($order->provider_trade_id);
         $this->assertNull($order->payment_url);
-        $this->postJson('/app/remittance/orders', $this->checkout($quote))->assertConflict();
+        $this->postJson('/app/remittance/orders', $checkout)->assertConflict();
+        $this->assertDatabaseCount('member_payout_account_drafts', 0);
         $this->assertSame(1, $this->paymentCount);
         $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'coupon_id' => $this->couponId])->assertOk();
     }
@@ -231,6 +273,88 @@ final class YabandBankCheckoutTest extends TestCase
         config(['yaband_remit.environment' => 'production']);
         $this->postJson('/api/app/remittance/quotes', self::QUOTE)->assertStatus(409);
         $this->assertSame(0, $this->paymentCount);
+    }
+
+    public function test_saved_bank_card_is_resolved_by_owner_and_revision_before_white_label_checkout(): void
+    {
+        $path = '/api/app/remittance/payout-account-drafts';
+        $this->getJson($path.'?saved_bank=1')->assertOk()->assertJsonPath('data.total', 0);
+        $firstQuote = $this->postJson('/api/app/remittance/quotes', self::QUOTE)->assertOk()->json('data.record_no');
+        $input = [...$this->checkout($firstQuote), 'bank_recipient' => [...self::RECIPIENT, 'relationship' => '04']];
+        $firstOrder = $this->postJson('/api/app/remittance/orders', $input)->assertOk()->json('data.reference');
+        $draft = $this->getJson($path.'?saved_bank=1')->assertOk()->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.list.0.relationship', '04')->assertJsonPath('data.list.0.masked_account', '****0000')
+            ->assertJsonMissingPath('data.list.0.account')->assertJsonMissingPath('data.list.0.phone')->json('data.list.0');
+        $savedRow = MemberPayoutAccountDraft::query()->sole();
+        $this->assertSame($firstOrder, $savedRow->confirmed_order_reference);
+        $this->assertStringNotContainsString(self::RECIPIENT['account'], $savedRow->getRawOriginal('details'));
+        $this->assertStringNotContainsString(self::RECIPIENT['phone'], $savedRow->getRawOriginal('details'));
+        $this->assertSame('02', RemittanceOrder::query()->sole()->income_code);
+        $this->putJson($path.'/'.$draft['reference'], [
+            ...self::RECIPIENT, 'payout_method' => 'bank', 'relationship' => '01', 'revision' => $draft['revision'],
+        ])->assertConflict();
+
+        $quote = $this->postJson('/api/app/remittance/quotes', self::QUOTE)->assertOk()->json('data.record_no');
+        $checkout = $this->checkout($quote);
+        $checkout['bank_recipient'] = ['reference' => $draft['reference'], 'revision' => $draft['revision'], 'platform' => 'web'];
+
+        $this->postJson('/api/app/remittance/orders', [
+            ...$checkout, 'bank_recipient' => [...$checkout['bank_recipient'], 'relationship' => '01'],
+        ])->assertUnprocessable();
+        $this->postJson('/api/app/remittance/orders', [
+            ...$checkout, 'bank_recipient' => [...$checkout['bank_recipient'], 'revision' => (string) Str::uuid()],
+        ])->assertConflict();
+        $foreign = new MemberPayoutAccountDraft;
+        $foreign->forceFill([
+            'reference' => (string) Str::uuid(), 'member_id' => User::factory()->create()->id,
+            'payout_method' => 'bank', 'relationship' => '01', 'revision' => (string) Str::uuid(),
+            'details' => self::RECIPIENT, 'confirmed_order_reference' => $firstOrder,
+        ])->saveOrFail();
+        $this->postJson('/api/app/remittance/orders', [
+            ...$checkout, 'bank_recipient' => ['reference' => $foreign->reference, 'revision' => $foreign->revision, 'platform' => 'web'],
+        ])->assertNotFound();
+        $this->assertSame(1, $this->paymentCount);
+        $this->assertDatabaseCount('remittance_orders', 1);
+
+        $this->paymentResponseOverrides = ['trade_id' => 'saved-card-order'];
+        $reference = $this->postJson('/api/app/remittance/orders', $checkout)->assertOk()->json('data.reference');
+        $payee = json_decode($this->payment['payee'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('04', $payee['relationship']);
+        $this->assertSame(self::RECIPIENT['account'], $payee['account']);
+        $this->assertSame(self::RECIPIENT['phone'], $payee['phone']);
+        $this->postJson('/api/app/remittance/orders', $checkout)->assertOk()->assertJsonPath('data.reference', $reference);
+        $this->assertSame(2, $this->paymentCount);
+
+        $repeatedQuote = $this->postJson('/api/app/remittance/quotes', self::QUOTE)->assertOk()->json('data.record_no');
+        $this->paymentResponseOverrides = ['trade_id' => 'repeated-card-order'];
+        $this->postJson('/api/app/remittance/orders', [...$input, 'quote_reference' => $repeatedQuote])->assertOk();
+        $this->getJson($path.'?saved_bank=1')->assertOk()->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.list.0.revision', $draft['revision']);
+    }
+
+    #[DataProvider('recipientRelationships')]
+    public function test_accepted_bank_orders_remember_each_allowed_relationship(string $relationship): void
+    {
+        $quote = $this->postJson('/api/app/remittance/quotes', self::QUOTE)->assertOk()->json('data.record_no');
+        $input = $this->checkout($quote);
+        $this->postJson('/api/app/remittance/orders', [
+            ...$input, 'bank_recipient' => [...self::RECIPIENT, 'relationship' => '99'],
+        ])->assertUnprocessable();
+        $this->assertSame(0, $this->paymentCount);
+        $this->postJson('/api/app/remittance/orders', [
+            ...$input, 'bank_recipient' => [...self::RECIPIENT, 'relationship' => $relationship],
+        ])->assertOk();
+        $this->assertSame($relationship, json_decode($this->payment['payee'], true, flags: JSON_THROW_ON_ERROR)['relationship']);
+        $this->assertSame($relationship, MemberPayoutAccountDraft::query()->sole()->relationship);
+    }
+
+    public static function recipientRelationships(): iterable
+    {
+        yield 'self' => ['01'];
+        yield 'parent' => ['04'];
+        yield 'child' => ['03'];
+        yield 'spouse' => ['02'];
+        yield 'friend' => ['12'];
     }
 
     public function test_production_quote_and_bank_recipient_use_the_existing_white_label_order_flow(): void
@@ -736,7 +860,7 @@ final class YabandBankCheckoutTest extends TestCase
     {
         $this->paymentResponseOverrides = $changes;
         $quote = $this->postJson('/api/app/remittance/quotes', self::QUOTE)->assertOk()->json('data.record_no');
-        $input = $this->checkout($quote);
+        $input = [...$this->checkout($quote), 'bank_recipient' => [...self::RECIPIENT, 'relationship' => '12']];
         $reference = $this->postJson('/api/app/remittance/orders', $input)->assertStatus(502)->json('data.reference');
         $this->getJson('/api/app/remittance/orders/'.$reference)->assertOk()
             ->assertJsonPath('data.status_label', '建单结果待核对')
@@ -747,6 +871,7 @@ final class YabandBankCheckoutTest extends TestCase
         $this->assertNull($order->payment_url);
         $this->postJson('/api/app/remittance/orders', $input)->assertStatus(409);
         $this->assertSame(1, $this->paymentCount);
+        $this->assertDatabaseCount('member_payout_account_drafts', 0);
     }
 
     public static function unsafePaymentResponses(): iterable

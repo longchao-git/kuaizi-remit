@@ -423,8 +423,8 @@ final class RemittanceOrderService
                     && $order->refund_code === '00' && $paymentExpiresAt > now()->timestamp;
                 $result['payment_url'] = $payable ? $order->payment_url : null;
                 if ($payable && ! $staff && $order->provider_trade_id !== null && $result['payment_method'] === 'sepa'
-                    && $order->getRawOriginal('sepa_transfer') !== null) {
-                    $result['sepa_transfer'] = $order->sepa_transfer;
+                    && ($transfer = $order->confirmedSepaTransfer()) !== null) {
+                    $result['sepa_transfer'] = $transfer;
                 }
             }
         }

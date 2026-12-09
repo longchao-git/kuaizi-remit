@@ -12,6 +12,7 @@ use App\Repository\Remittance\RemittanceOrderRepository;
 use App\Repository\Remittance\RemittanceQuoteRecordRepository;
 use App\Repository\Remittance\YabandRemitMemberRepository;
 use App\Service\Remittance\Contract\RemittanceChannel;
+use App\Service\Remittance\MemberPayoutAccountDraftService;
 use App\Service\Remittance\RemittanceChannels;
 use App\Service\Remittance\RemittanceDeclaration;
 use App\Service\Remittance\RemittanceOrderService;
@@ -39,6 +40,7 @@ final class MemberCheckoutService
         private MemberKycService $kyc,
         private YabandWhiteLabelPaymentRequest $whiteLabelPayment,
         private RemittanceOrderService $orderStatus,
+        private MemberPayoutAccountDraftService $payoutDrafts,
     ) {}
 
     /** 查询结算适配器提供的本人账户，用于下单确认时选择。 */
@@ -82,6 +84,7 @@ final class MemberCheckoutService
         $cardPayment = $bankCheckout && $method === 'card';
         $applePay = $bankCheckout && $method === 'applePay';
         $sepaPayment = $bankCheckout && $method === 'sepa';
+        $rememberNewBankRecipient = $bankCheckout && isset($bankRecipient['relationship']);
         try {
             $scope = $this->channels->storedScope($quote->channel_scope);
             if ($scope !== $this->channels->memberScope($member)) {
@@ -96,6 +99,15 @@ final class MemberCheckoutService
             }
             if ($bankCheckout !== ($bankRecipient !== null)) {
                 return Result::fail('请选择与报价一致的收款方式', 422);
+            }
+            if (isset($bankRecipient['reference'])) {
+                $saved = $this->payoutDrafts->bankCardForCheckout(
+                    (int) $member->id, $bankRecipient['reference'], $bankRecipient['revision'],
+                );
+                if ($saved->isFail()) {
+                    return $saved;
+                }
+                $bankRecipient = [...$saved->getData(), 'platform' => $bankRecipient['platform']];
             }
             if ($cardPayment !== ($fundingCard !== null) || $applePay !== ($applePayToken !== null)) {
                 return Result::fail('请提供与报价一致的付款资料', 422);
@@ -198,8 +210,9 @@ final class MemberCheckoutService
                 ? $this->whiteLabelPayment->prepareQuotedFields($fields, $snapshot)
                 : $channel->preparePayment($fields, $prepared['white_label']);
             $payee = is_string($fields['payee'] ?? null) ? json_decode($fields['payee'], true, 16, JSON_THROW_ON_ERROR) : ($fields['payee'] ?? []);
-            if (! $simulated && ($payee['relationship'] ?? null) !== '01') {
-                throw new YabandException('本项目只支持本人收款账户。');
+            $allowedRelationships = $bankCheckout ? YabandBankCheckout::RECIPIENT_RELATIONSHIPS : ['01'];
+            if (! $simulated && ! in_array($payee['relationship'] ?? null, $allowedRelationships, true)) {
+                throw new YabandException('当前汇款通道不支持该收款关系。');
             }
             if (($payee['source_of_funds'] ?? null) !== $declaration['source_of_funds']
                 || ($payee['purpose_and_explanation_of_the_transfer'] ?? null) !== $declaration['purpose']
@@ -280,8 +293,10 @@ final class MemberCheckoutService
 
                 return Result::fail('雅本支付响应与本地订单不匹配，请查询处理结果', 502);
             }
+            $recipientToRemember = $rememberNewBankRecipient
+                && $this->acceptedBankOrder($result) && $this->acceptedBankOrder($confirmed) ? $payee : null;
             if ($sepaPayment && $this->canPay($result) && $this->canPay($confirmed)) {
-                $this->orders->savePayment($order, $trade, null, $sepaTransfer);
+                $this->saveAcceptedPayment($order, $trade, null, $sepaTransfer, $recipientToRemember);
 
                 return $this->success($order);
             }
@@ -293,14 +308,19 @@ final class MemberCheckoutService
             $noPayableLink = $bankCheckout && ($url === null || ! $this->canPay($result) || ! $this->canPay($confirmed));
             if ($noPayableLink || $applePay) {
                 // 已核对的交易编号可用于后续查单，未确认可支付时不保存付款链接。
-                $this->orders->savePayment($order, $trade, $noPayableLink ? null : $url);
+                $unconfirmedTransfer = $sepaTransfer === null ? null : [...$sepaTransfer, 'requires_provider_confirmation' => true];
+                $this->orders->savePayment($order, $trade, $noPayableLink ? null : $url, $unconfirmedTransfer);
                 if ($cardPayment || $applePay || $sepaPayment) {
                     // 通过查单更新状态，单凭建单响应不能确认付款。
                     $status = $this->orderStatus->refresh($order->reference);
                     if ($status->isSuccess()) {
                         $order->refresh();
-                        if ($sepaPayment && in_array($order->income_code, ['02', '03'], true) && $order->refund_code === '00') {
-                            $this->orders->savePayment($order, $trade, null, $sepaTransfer);
+                        if ($rememberNewBankRecipient && $this->acceptedBankOrder([
+                            'income_status_code' => $order->income_code,
+                            'outgoing_status_code' => $order->outgoing_code,
+                            'refund_status_code' => $order->refund_code,
+                        ])) {
+                            $this->payoutDrafts->rememberBankCard($order, $payee);
                         }
 
                         return $this->success($order);
@@ -309,7 +329,7 @@ final class MemberCheckoutService
 
                 return $this->unconfirmedBankOrder($order, 502);
             }
-            $this->orders->savePayment($order, $trade, $url);
+            $this->saveAcceptedPayment($order, $trade, $url, null, $recipientToRemember);
 
             return $this->success($order);
         } catch (YabandException $error) {
@@ -319,6 +339,30 @@ final class MemberCheckoutService
         } finally {
             $lock->release();
         }
+    }
+
+    private function saveAcceptedPayment(
+        RemittanceOrder $order, string $trade, ?string $url, ?array $sepaTransfer,
+        #[\SensitiveParameter] ?array $recipient,
+    ): void {
+        if ($recipient === null) {
+            $this->orders->savePayment($order, $trade, $url, $sepaTransfer);
+
+            return;
+        }
+        $this->database->transaction(function () use ($order, $trade, $url, $sepaTransfer, $recipient): void {
+            $this->payoutDrafts->rememberBankCard($order, $recipient);
+            $order->refresh();
+            $this->orders->savePayment($order, $trade, $url, $sepaTransfer);
+        }, attempts: 3);
+    }
+
+    /** 待付款、审核中或已入账的受理结果都可复用本次收款资料。 */
+    private function acceptedBankOrder(array $result): bool
+    {
+        return in_array($result['income_status_code'] ?? null, ['00', '01', '02', '03', '04'], true)
+            && in_array($result['outgoing_status_code'] ?? null, [null, '01', '02', '04', '05'], true)
+            && ($result['refund_status_code'] ?? null) === '00';
     }
 
     /** 同一报价的有效期在外部查询、账户准备及出网前均需重新检查。 */

@@ -1,3 +1,7 @@
+export function canPay(): boolean {
+  return RemitApplePayIOS.canPay()
+}
+
 export function authorize(amount: string, callback: (token: string, status: string) => void): void {
   RemitApplePayIOS.authorize(amount, callback)
 }

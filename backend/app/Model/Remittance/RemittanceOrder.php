@@ -44,12 +44,25 @@ final class RemittanceOrder extends Model
             || ($this->quote_snapshot['sandbox_bank_recipient'] ?? false) === true;
     }
 
+    /** 首次状态未确认的转账资料，须等查单核对成功后才可用于付款。 */
+    public function confirmedSepaTransfer(): ?array
+    {
+        $transfer = $this->sepa_transfer;
+        if ($transfer === null || (($transfer['requires_provider_confirmation'] ?? false) && $this->provider_checked_at === null)) {
+            return null;
+        }
+
+        unset($transfer['requires_provider_confirmation']);
+
+        return $transfer;
+    }
+
     /** 雅本尚未确认该白标银行卡订单的可付款状态。 */
     public function checkoutAwaitingConfirmation(): bool
     {
         return $this->usesBankRecipientAtCheckout()
             && $this->income_code === '02' && $this->payment_url === null && $this->provider_checked_at === null
-            && $this->getRawOriginal('sepa_transfer') === null;
+            && $this->confirmedSepaTransfer() === null;
     }
 
     protected function casts(): array

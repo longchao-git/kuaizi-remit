@@ -3,10 +3,15 @@ import PassKit
 
 final class RemitApplePayIOS: NSObject, PKPaymentAuthorizationControllerDelegate {
     private static let shared = RemitApplePayIOS()
+    private static let supportedNetworks: [PKPaymentNetwork] = [.visa, .masterCard]
     private var controller: PKPaymentAuthorizationController?
     private var callback: ((String, String) -> Void)?
     private var completion: ((PKPaymentAuthorizationResult) -> Void)?
     private var authorizationTimeout: DispatchWorkItem?
+
+    static func canPay() -> Bool {
+        PKPaymentAuthorizationController.canMakePayments(usingNetworks: supportedNetworks)
+    }
 
     static func authorize(_ amount: String, _ callback: @escaping (String, String) -> Void) {
         DispatchQueue.main.async {
@@ -26,10 +31,9 @@ final class RemitApplePayIOS: NSObject, PKPaymentAuthorizationControllerDelegate
             return
         }
 
-        let networks: [PKPaymentNetwork] = [.visa, .masterCard]
         let total = NSDecimalNumber(string: amount, locale: Locale(identifier: "en_US_POSIX"))
         guard total != NSDecimalNumber.notANumber, total.compare(NSDecimalNumber.zero) == .orderedDescending,
-              PKPaymentAuthorizationController.canMakePayments(usingNetworks: networks) else {
+              Self.canPay() else {
             callback("", "unavailable")
             return
         }
@@ -38,7 +42,7 @@ final class RemitApplePayIOS: NSObject, PKPaymentAuthorizationControllerDelegate
         request.merchantIdentifier = "merchant.com.kuaizi.remit"
         request.countryCode = "ES"
         request.currencyCode = "EUR"
-        request.supportedNetworks = networks
+        request.supportedNetworks = Self.supportedNetworks
         request.merchantCapabilities = .capability3DS
         request.paymentSummaryItems = [PKPaymentSummaryItem(label: "筷子闪汇", amount: total)]
 

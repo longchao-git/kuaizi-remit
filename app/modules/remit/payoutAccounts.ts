@@ -17,6 +17,22 @@ export function listPayoutAccounts(method: 'bank' | 'wechat'): Promise<PayoutAcc
 }
 
 const recipientsPath = 'app/remittance/simulated-recipients';
+const draftsPath = 'app/remittance/payout-account-drafts';
+
+export const bankRecipientRelationships = { '01': '本人', ...recipientRelationships } as const;
+export type BankRecipientRelationship = keyof typeof bankRecipientRelationships;
+export type BankCardInput = { first_name: string; last_name: string; account: string; phone: string };
+export type BankRecipient = BankCardInput & { relationship: BankRecipientRelationship };
+export type SavedBankCard = Pick<BankRecipient, 'first_name' | 'last_name' | 'relationship'> & {
+  reference: string;
+  revision: string;
+  masked_account: string;
+};
+export type SavedBankCardPage = { list: SavedBankCard[]; page: number; total_pages: number };
+
+export function listSavedBankCards(page = 1): Promise<SavedBankCardPage> {
+  return request.get<SavedBankCardPage>(draftsPath, { saved_bank: 1, page }, { handleUnauthorized: false });
+}
 
 export function listSimulatedRecipients(): Promise<SimulatedRecipient[]> {
   return request.get<SimulatedRecipient[]>(recipientsPath, {}, { handleUnauthorized: false });

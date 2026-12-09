@@ -1,13 +1,31 @@
 // #ifdef APP-PLUS
-import { authorize, complete } from '@/uni_modules/remit-apple-pay';
+import { authorize, canPay, complete } from '@/uni_modules/remit-apple-pay';
 // #endif
+
+export function isApplePayDevice(): boolean {
+  // #ifdef APP-PLUS
+  return uni.getSystemInfoSync().platform === 'ios';
+  // #endif
+  // #ifndef APP-PLUS
+  return false;
+  // #endif
+}
+
+export function canUseApplePay(): boolean {
+  // #ifdef APP-PLUS
+  return isApplePayDevice() && typeof canPay === 'function' && canPay();
+  // #endif
+  // #ifndef APP-PLUS
+  return false;
+  // #endif
+}
 
 export function requestApplePayToken(totalMinor: number): Promise<string | null> {
   if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) {
     return Promise.reject(new Error('无法确认付款金额，请重新报价'));
   }
   // #ifdef APP-PLUS
-  if (uni.getSystemInfoSync().platform === 'ios') {
+  if (isApplePayDevice()) {
     const amount = `${Math.trunc(totalMinor / 100)}.${String(totalMinor % 100).padStart(2, '0')}`;
     return new Promise((resolve, reject) => {
       authorize(amount, (token, status) => {

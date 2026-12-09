@@ -270,13 +270,17 @@
 }
 ```
 
-白标银行卡报价带 `bank_recipient_at_checkout=true` 时，以 `bank_recipient` 对象提交本笔收款资料。对象含 `first_name`、`last_name`、`account`、`phone` 及 `platform`，对应持卡人姓名、银联卡号、收款手机号和客户端平台。Apple Pay 同时提交 `apple_pay_token`，值为 PassKit `paymentData` 的 Base64 编码。服务器按该商户配置转换并校验最终发送给雅本的 Token。
+白标银行卡报价带 `bank_recipient_at_checkout=true` 时，以 `bank_recipient` 对象提交本笔收款资料。对象含 `first_name`、`last_name`、`account`、`phone`、`platform` 及 `relationship`。关系值为本人 `01`、父母 `04`、子女 `03`、配偶 `02`、朋友 `12`。明确传入关系的请求在雅本确认受理后保存到常用收款人。旧版省略关系时继续按本人提交。Apple Pay 同时提交 `apple_pay_token`，值为 PassKit `paymentData` 的 Base64 编码。服务器按该商户配置转换并校验最终发送给雅本的 Token。
+
+使用常用收款人时，`bank_recipient` 传 `reference`、`revision` 和 `platform`。服务端按当前会员和版本读取加密资料及关系，并提交雅本逐笔核验。两种对象格式互斥，付款卡凭据独立提交。
 
 白标借记卡或信用卡付款报价同时提交 `funding_card`，包含 `card_holder`、`card_number`、`expiration_month`、`expiration_year` 和 `cvc`。正式与沙箱的启用配置相互独立。付款卡资料只随本次签名请求发送。回跳后从订单查询结果读取入账状态。
 
 成功响应包含 `reference`、可空的 `payment_url` 和 `income_code`。Apple Pay 以核实后的 `income_code=00` 确认入账成功。
 
-SEPA 使用 `payment_method=sepa` 的有效报价、本人 `bank_recipient` 和用途声明建单。成功建单后从订单详情读取 `sepa_transfer`，包括 `beneficiary`、`iban` 和欧分单位的 `amount_minor`。字段仅在本人订单待付款、无退款且未超时的时候返回。雅本限额拒绝以 HTTP 422 返回明确的错误提示。
+SEPA 使用 `payment_method=sepa` 的有效报价、`bank_recipient` 和用途声明建单。成功建单后从订单详情读取 `sepa_transfer`，包括付款人本人名下账户的 `beneficiary`、`iban` 和欧分单位的 `amount_minor`。字段仅在本人订单待付款、无退款且未超时的时候返回。雅本限额拒绝以 HTTP 422 返回明确的错误提示。
+
+已确认退款的本人订单详情可包含 `refund_details`。该对象由已匹配的财务对账数据提供可用的 `refund_amount_minor`（欧分）、`refund_completed_at`（UTC）和 `refund_reference`，不存在可用明细时省略。财务 CSV 继续兼容 `order_id,amount_eur[,status]`。扩展列为 `provider_trade_id`、`settlement_eur`、`net_revenue_eur`、`actual_cost_eur`、`refund_amount_eur`、`refund_completed_at` 和 `refund_reference`。填写扩展字段时须填写雅本交易编号及 `paid_out` 或 `refunded` 状态。退款字段限于 `refunded`，完成时间格式如 `2026-11-25T14:00:00Z`。
 
 ### POST `/app/remittance/orders/{reference}/refresh`
 
@@ -289,6 +293,8 @@ SEPA 使用 `payment_method=sepa` 的有效报价、本人 `bank_recipient` 和�
 ### GET `/app/remittance/payout-account-drafts`
 
 返回本人收款资料草稿（脱敏）：`{reference,revision,payout_method,first_name,last_name,masked_account,status,can_pay,updated_at}`。
+
+传 `saved_bank=1` 分页读取当前会员的常用收款人。列表来自雅本在建单过程中确认受理的银联卡订单，并返回该笔提交的 `relationship`。卡号仅返回脱敏值，手机号不返回。
 
 ### PUT `/app/remittance/payout-account-drafts/{reference}`
 
@@ -305,6 +311,8 @@ SEPA 使用 `payment_method=sepa` 的有效报价、本人 `bank_recipient` 和�
 ```
 
 `status` 固定为 `pending_verification`，`can_pay` 固定为 `false`（尚未接入核验）。
+
+旧版保存本人银联卡草稿时，传 `relationship: "01"`、12 至 25 位数字的 `account` 及 11 位中国内地手机号 `phone`，收款方式为 `bank`。草稿的账号和手机号加密存储，两者原文均不返回。已经通过建单加入常用列表的资料须通过新单提交更新后的资料。
 
 ## 7. 草稿
 

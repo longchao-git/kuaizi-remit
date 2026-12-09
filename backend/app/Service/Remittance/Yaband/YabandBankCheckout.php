@@ -2,7 +2,7 @@
 
 namespace App\Service\Remittance\Yaband;
 
-/** 白标付款至本人银联卡，收款信息由雅本建单时校验。 */
+/** 白标付款至银联卡，收款信息由雅本建单时校验。 */
 final class YabandBankCheckout
 {
     public const METHOD = 'ideal';
@@ -10,6 +10,8 @@ final class YabandBankCheckout
     public const QUOTE_LIFETIME_SECONDS = 300;
 
     public const PAYMENT_TIMEOUT_MINUTES = 5;
+
+    public const RECIPIENT_RELATIONSHIPS = ['01', '04', '03', '02', '12'];
 
     private const PROVIDER_METHODS = ['ideal' => 'iDEAL', 'card' => 'Card', 'applePay' => 'Apple Pay', 'sepa' => 'Bank Transfer'];
 
@@ -121,7 +123,7 @@ final class YabandBankCheckout
     /** 组装本次签名请求。付款凭据只随提交请求发送，卡付款不申请绑卡 Token。 */
     public function prepare(
         array $quote,
-        array $recipient,
+        #[\SensitiveParameter] array $recipient,
         array $declaration,
         string $ip,
         string $quoteReference,
@@ -157,7 +159,7 @@ final class YabandBankCheckout
                     'phone' => $recipient['phone'],
                     'channel' => '03',
                     'country' => 'CN',
-                    'relationship' => '01',
+                    'relationship' => $recipient['relationship'] ?? '01',
                     'source_of_funds' => $declaration['source_of_funds'],
                     'purpose_and_explanation_of_the_transfer' => $declaration['purpose'],
                     ...($declaration['explanation'] !== '' ? ['explanation' => $declaration['explanation']] : []),

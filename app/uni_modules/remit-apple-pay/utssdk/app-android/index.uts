@@ -1,3 +1,7 @@
+export function canPay(): boolean {
+  return false
+}
+
 export function authorize(amount: string, callback: (token: string, status: string) => void): void {
   callback("", "unavailable")
 }
