@@ -33,6 +33,9 @@ final class PlatformAuditRepository extends AbstractRepository
         $imports = DB::table('remittance_reconciliation_batches as batches')
             ->leftJoin('users', 'users.id', '=', 'batches.imported_by')
             ->selectRaw('? AS action, batches.id AS reference_id, batches.imported_by AS operator_id, users.name AS operator_name, batches.created_at AS occurred_at', ['reconciliation_imported']);
+        $voids = DB::table('remittance_reconciliation_batches as batches')
+            ->leftJoin('users', 'users.id', '=', 'batches.voided_by')->whereNotNull('batches.voided_at')
+            ->selectRaw('? AS action, batches.id AS reference_id, batches.voided_by AS operator_id, users.name AS operator_name, batches.voided_at AS occurred_at', ['reconciliation_voided']);
         $reviews = DB::table('remittance_reconciliation_lines as lines')
             ->leftJoin('users', 'users.id', '=', 'lines.reviewed_by')->whereNotNull('lines.reviewed_at')
             ->selectRaw('? AS action, lines.id AS reference_id, lines.reviewed_by AS operator_id, users.name AS operator_name, lines.reviewed_at AS occurred_at', ['reconciliation_reviewed']);
@@ -40,7 +43,7 @@ final class PlatformAuditRepository extends AbstractRepository
             ->selectRaw('? AS action, id AS reference_id, operator_id, operator_name, created_at AS occurred_at', ['order_note_added']);
         $timeline = DB::query()->fromSub(
             $rules->unionAll($roles)->unionAll($couponsIssued)->unionAll($couponsRevoked)
-                ->unionAll($notifications)->unionAll($imports)->unionAll($reviews)->unionAll($notes),
+                ->unionAll($notifications)->unionAll($imports)->unionAll($voids)->unionAll($reviews)->unionAll($notes),
             'activity',
         );
         if ($action !== null) {

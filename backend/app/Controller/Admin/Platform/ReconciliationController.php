@@ -20,7 +20,7 @@ final class ReconciliationController extends AbstractController
             'page' => ['sometimes', 'integer', 'between:1,1000000'],
             'settlement_date' => ['nullable', 'date_format:Y-m-d'],
             'order_reference' => ['nullable', 'uuid'],
-            'status' => ['nullable', 'in:pending,reviewed'],
+            'status' => ['nullable', 'in:pending,reviewed,voided'],
         ]);
 
         return $this->respond($this->reconciliation->page(
@@ -38,6 +38,14 @@ final class ReconciliationController extends AbstractController
         $filename = mb_substr($file->getClientOriginalName(), 0, 180);
 
         return $this->respond($this->reconciliation->import($file->get(), $input['settlement_date'], $filename, (int) $request->user()->getKey()));
+    }
+
+    /** 标记整批导入无效，保存作废原因及操作人。 */
+    public function voidBatch(Request $request, int $batch): JsonResponse
+    {
+        $input = $request->validate(['reason' => ['required', 'string', 'max:500']], ['reason.required' => '请填写作废原因']);
+
+        return $this->respond($this->reconciliation->voidBatch($batch, (int) $request->user()->getKey(), trim($input['reason'])));
     }
 
     public function lines(Request $request, int $batch): JsonResponse
@@ -67,15 +75,24 @@ final class ReconciliationController extends AbstractController
         return response()->streamDownload(static function () use ($result): void {
             $stream = fopen('php://output', 'wb');
             fwrite($stream, "\xEF\xBB\xBF");
-            fputcsv($stream, ['order_id', 'imported_eur', 'expected_eur', 'imported_status', 'expected_status', 'result', 'reviewed_by', 'reviewed_at', 'review_note'], escape: '');
+            fputcsv($stream, [
+                'order_id', 'imported_eur', 'expected_eur', 'imported_status', 'expected_status', 'result', 'reviewed_by', 'reviewed_at', 'review_note',
+                'provider_trade_id', 'settlement_eur', 'net_revenue_eur', 'actual_cost_eur', 'actual_profit_eur',
+                'refund_amount_eur', 'refund_completed_at', 'refund_reference',
+            ], escape: '');
             foreach ($result->getData() as $row) {
                 $note = $row['review_note'] ?? '';
                 if (preg_match('/^[\s\p{Cf}]*[=+@-]/u', $note) === 1) {
                     $note = "'".$note;
                 }
+                $details = $row['financial_details'] ?? [];
                 fputcsv($stream, [
                     $row['order_reference'], self::decimal($row['imported_minor']), self::decimal($row['expected_minor']),
                     $row['imported_status'], $row['expected_status'], $row['result'], $row['reviewed_by'], $row['reviewed_at'], $note,
+                    $details['provider_trade_id'] ?? null, self::decimal($details['settlement_minor'] ?? null),
+                    self::decimal($details['net_revenue_minor'] ?? null), self::decimal($details['actual_cost_minor'] ?? null),
+                    self::decimal($row['actual_profit_minor']), self::decimal($details['refund_amount_minor'] ?? null),
+                    $details['refund_completed_at'] ?? null, $details['refund_reference'] ?? null,
                 ], escape: '');
             }
             fclose($stream);
@@ -84,7 +101,13 @@ final class ReconciliationController extends AbstractController
 
     private static function decimal(?int $minor): string
     {
-        return $minor === null ? '' : sprintf('%d.%02d', intdiv($minor, 100), $minor % 100);
+        if ($minor === null) {
+            return '';
+        }
+
+        $absolute = abs($minor);
+
+        return ($minor < 0 ? '-' : '').sprintf('%d.%02d', intdiv($absolute, 100), $absolute % 100);
     }
 
     private function respond(Result $result): JsonResponse

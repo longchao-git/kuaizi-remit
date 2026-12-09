@@ -16,6 +16,7 @@
         <el-select v-model="batchStatus" clearable placeholder="全部" style="width: 120px">
           <el-option label="有待复核" value="pending" />
           <el-option label="无待复核" value="reviewed" />
+          <el-option label="已作废" value="voided" />
         </el-select>
       </el-form-item>
       <el-button native-type="submit" type="primary" :loading="loading">查询</el-button>
@@ -32,10 +33,19 @@
         <el-table-column prop="matched_count" label="匹配" width="66" />
         <el-table-column prop="difference_count" label="差异" width="66" />
         <el-table-column prop="pending_count" label="待复核" width="80" />
-        <el-table-column label="操作" width="132">
+        <el-table-column label="批次状态" width="94">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.voided_at" :content="row.void_reason">
+              <el-tag type="info">已作废</el-tag>
+            </el-tooltip>
+            <span v-else>有效</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="194">
           <template #default="{ row }">
             <el-button link type="primary" @click="openBatch(row)">查看明细</el-button>
             <el-button link type="primary" :disabled="exporting" @click="download(row.id)">导出</el-button>
+            <el-button v-if="!row.voided_at" link type="danger" :disabled="voiding" @click="discardBatch(row)">作废</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -48,11 +58,11 @@
     <el-card v-if="selectedBatch" class="remit-card" shadow="never">
       <template #header>
         <div class="toolbar">
-          <h2>批次 #{{ selectedBatch }} 明细</h2>
+          <h2>批次 #{{ selectedBatch }} 明细{{ selectedBatchVoided ? '（已作废）' : '' }}</h2>
           <el-radio-group v-model="lineFilter" aria-label="明细筛选" @change="loadLines(1)">
             <el-radio-button value="all">全部</el-radio-button>
             <el-radio-button value="differences">差异</el-radio-button>
-            <el-radio-button value="pending">待复核</el-radio-button>
+            <el-radio-button value="pending" :disabled="selectedBatchVoided">待复核</el-radio-button>
           </el-radio-group>
           <el-button @click="loadLines(linePage)">刷新明细</el-button>
         </div>
@@ -76,7 +86,7 @@
         </el-table-column>
         <el-table-column label="操作" width="88">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openLine(row)">{{ row.result !== 'matched' && !row.reviewed_at ? '复核' : '详情' }}</el-button>
+            <el-button link type="primary" @click="openLine(row)">{{ !selectedBatchVoided && row.result !== 'matched' && !row.reviewed_at ? '复核' : '详情' }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -91,10 +101,10 @@
         <el-form-item label="结算日期" required>
           <el-date-picker v-model="importDate" type="date" value-format="YYYY-MM-DD" :disabled="importing" />
         </el-form-item>
-        <el-form-item label="本地本金对账模板" required>
+        <el-form-item label="对账文件" required>
           <input type="file" aria-label="选择对账 CSV" accept=".csv,text/csv" :disabled="importing" @change="chooseFile" />
         </el-form-item>
-        <p class="help">UTF-8 CSV，最多 5,000 条。金额为 EUR 汇款本金。状态列可选，填写后会一并比对。</p>
+        <p class="help">UTF-8 CSV，最多 5,000 条。本金和财务金额均以 EUR 填写。导入结算或退款明细时，请填写雅本交易号和订单状态。</p>
         <el-alert v-if="importError" :title="importError" type="error" :closable="false" />
         <div class="actions">
           <el-button :disabled="importing" @click="importOpen = false">取消</el-button>
@@ -113,6 +123,30 @@
           <el-descriptions-item label="比对结果">{{ outcome(selectedLine.result) }}</el-descriptions-item>
           <el-descriptions-item label="导入状态">{{ statusLabel(selectedLine.imported_status) }}</el-descriptions-item>
           <el-descriptions-item label="订单状态">{{ statusLabel(selectedLine.expected_status) }}</el-descriptions-item>
+          <template v-if="selectedLine.financial_details">
+            <el-descriptions-item label="雅本交易号">{{ selectedLine.financial_details.provider_trade_id }}</el-descriptions-item>
+            <el-descriptions-item v-if="selectedLine.financial_details.settlement_minor != null" label="导入结算金额">
+              {{ euro(selectedLine.financial_details.settlement_minor) }}
+            </el-descriptions-item>
+            <el-descriptions-item v-if="selectedLine.financial_details.net_revenue_minor != null" label="导入净收入">
+              {{ euro(selectedLine.financial_details.net_revenue_minor) }}
+            </el-descriptions-item>
+            <el-descriptions-item v-if="selectedLine.financial_details.actual_cost_minor != null" label="导入实际成本">
+              {{ euro(selectedLine.financial_details.actual_cost_minor) }}
+            </el-descriptions-item>
+            <el-descriptions-item v-if="selectedLine.actual_profit_minor != null" label="实际毛利">
+              {{ euro(selectedLine.actual_profit_minor) }}
+            </el-descriptions-item>
+            <el-descriptions-item v-if="selectedLine.financial_details.refund_amount_minor != null" label="导入退款金额">
+              {{ euro(selectedLine.financial_details.refund_amount_minor) }}
+            </el-descriptions-item>
+            <el-descriptions-item v-if="selectedLine.financial_details.refund_completed_at" label="退款完成时间">
+              {{ new Date(selectedLine.financial_details.refund_completed_at).toLocaleString() }}
+            </el-descriptions-item>
+            <el-descriptions-item v-if="selectedLine.financial_details.refund_reference" label="退款追踪号">
+              {{ selectedLine.financial_details.refund_reference }}
+            </el-descriptions-item>
+          </template>
           <template v-if="selectedLine.reviewed_at">
             <el-descriptions-item label="复核员工">{{ selectedLine.reviewed_by ?? '—' }}</el-descriptions-item>
             <el-descriptions-item label="复核时间">{{ new Date(selectedLine.reviewed_at).toLocaleString() }}</el-descriptions-item>
@@ -136,10 +170,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { getErrorMessage } from '@/utils/error'
 import {
-  exportBatch, importBatch, listBatches, listLines, reviewLine,
+  exportBatch, importBatch, listBatches, listLines, reviewLine, voidBatch,
   type LineFilter, type ReconciliationBatch, type ReconciliationLine,
 } from './repository/remitConfigurationRepository'
 
@@ -153,6 +187,7 @@ const loading = ref(false)
 const error = ref('')
 let batchRequest = 0
 const selectedBatch = ref('')
+const selectedBatchVoided = ref(false)
 const lineFilter = ref<LineFilter>('all')
 const lines = ref<ReconciliationLine[]>([])
 const linePage = ref(1)
@@ -166,15 +201,17 @@ const importDate = ref('')
 const importing = ref(false)
 const importError = ref('')
 const exporting = ref(false)
+const voiding = ref(false)
 const selectedLine = ref<ReconciliationLine>()
 const reviewOpen = ref(false)
 const saving = ref(false)
 const reviewError = ref('')
 const note = ref('')
-const canReview = computed(() => selectedLine.value && selectedLine.value.result !== 'matched' && !selectedLine.value.reviewed_at)
+const canReview = computed(() => !selectedBatchVoided.value
+  && selectedLine.value && selectedLine.value.result !== 'matched' && !selectedLine.value.reviewed_at)
 const currency = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'EUR' })
 const euro = (minor: number | null) => minor === null ? '—' : currency.format(minor / 100)
-const outcomes = { matched: '已匹配', missing: '未找到订单', amount: '金额差异', status: '状态差异', amount_status: '金额与状态差异' }
+const outcomes = { matched: '已匹配', missing: '未找到订单', amount: '金额差异', status: '状态差异', amount_status: '金额与状态差异', trade: '交易未核实' }
 const outcome = (result: keyof typeof outcomes) => outcomes[result]
 const statuses: Record<string, string> = {
   pending: '待确认付款', paid: '已付款', paid_out: '已下发', failed: '付款或下发失败',
@@ -190,6 +227,8 @@ async function loadBatches(page: number) {
     const data = await listBatches(page, date.value, orderReference.value, batchStatus.value)
     if (request === batchRequest) {
       batches.value = data.list
+      const current = data.list.find(batch => batch.id === selectedBatch.value)
+      if (current) selectedBatchVoided.value = Boolean(current.voided_at)
       batchPage.value = data.page
       batchTotal.value = data.total
     }
@@ -226,12 +265,42 @@ async function loadLines(page: number) {
   }
 }
 
-function openBatch(row: Pick<ReconciliationBatch, 'id'>) {
+function openBatch(row: Pick<ReconciliationBatch, 'id' | 'voided_at'>) {
   selectedBatch.value = row.id
+  selectedBatchVoided.value = Boolean(row.voided_at)
   lineFilter.value = 'all'
   lines.value = []
   lineTotal.value = 0
   void loadLines(1)
+}
+
+async function discardBatch(row: ReconciliationBatch) {
+  if (voiding.value || row.voided_at) return
+  voiding.value = true
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '作废后，该批次不再作为财务依据。原始明细会保留。',
+      '作废对账批次 #' + row.id,
+      {
+        type: 'warning',
+        inputPlaceholder: '请填写作废原因',
+        inputValidator: (value: string) => {
+          const length = Array.from((value ?? '').trim()).length
+          return (length > 0 && length <= 500) || '请填写 1–500 个字的作废原因'
+        },
+        confirmButtonText: '确认作废',
+        cancelButtonText: '取消',
+      },
+    )
+    const result = await voidBatch(row.id, value.trim())
+    if (selectedBatch.value === row.id) openBatch(result)
+    await loadBatches(batchPage.value)
+    ElMessage.success('对账批次已作废')
+  } catch (failure) {
+    if (failure !== 'cancel' && failure !== 'close') error.value = getErrorMessage(failure, '作废对账批次失败')
+  } finally {
+    voiding.value = false
+  }
 }
 
 function openImport() {
@@ -283,7 +352,8 @@ function saveFile(blob: Blob, name: string) {
 }
 
 function downloadTemplate() {
-  const sample = 'order_id,amount_eur,status\r\n018f9a47-c349-4cf9-a788-9f51a3fb896a,120.00,paid\r\n'
+  const header = 'order_id,amount_eur,status,provider_trade_id,settlement_eur,net_revenue_eur,actual_cost_eur,refund_amount_eur,refund_completed_at,refund_reference'
+  const sample = header + '\r\n018f9a47-c349-4cf9-a788-9f51a3fb896a,120.00,paid,,,,,,,\r\n'
   saveFile(new Blob([sample], { type: 'text/csv;charset=utf-8' }), 'reconciliation-template.csv')
 }
 

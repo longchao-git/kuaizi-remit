@@ -81,6 +81,8 @@ Route::middleware('auth:sanctum')->prefix('admin/remittance')->group(function ()
     Route::prefix('reconciliation')->middleware(RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RECONCILIATION)->group(function () {
         Route::get('/', [ReconciliationController::class, 'index']);
         Route::post('/', [ReconciliationController::class, 'import'])->middleware('throttle:12,1,remit-reconcile-import:');
+        Route::put('/{batch}/void', [ReconciliationController::class, 'voidBatch'])->where('batch', '[1-9][0-9]{0,17}')
+            ->middleware('throttle:20,1,remit-reconcile-void:');
         Route::get('/{batch}/lines', [ReconciliationController::class, 'lines'])->where('batch', '[1-9][0-9]{0,17}');
         Route::get('/{batch}/export', [ReconciliationController::class, 'export'])->where('batch', '[1-9][0-9]{0,17}')->middleware('throttle:30,1,remit-reconcile-export:');
         Route::put('/{batch}/lines/{line}', [ReconciliationController::class, 'review'])

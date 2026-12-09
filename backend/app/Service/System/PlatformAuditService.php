@@ -11,7 +11,8 @@ use Illuminate\Support\Carbon;
 #[Singleton]
 final class PlatformAuditService
 {
-    public const ACTIONS = ['rules_saved', 'role_changed', 'coupon_issued', 'coupon_revoked', 'notice_sent', 'reconciliation_imported', 'reconciliation_reviewed', 'order_note_added'];
+    public const ACTIONS = ['rules_saved', 'role_changed', 'coupon_issued', 'coupon_revoked', 'notice_sent', 'reconciliation_imported',
+        'reconciliation_reviewed', 'reconciliation_voided', 'order_note_added'];
 
     public function __construct(private PlatformAuditRepository $audit) {}
 

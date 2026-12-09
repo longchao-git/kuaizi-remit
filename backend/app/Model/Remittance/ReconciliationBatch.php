@@ -13,6 +13,9 @@ use Illuminate\Support\Carbon;
  * @property string $digest
  * @property int|null $imported_by
  * @property Carbon $created_at
+ * @property Carbon|null $voided_at
+ * @property int|null $voided_by
+ * @property string|null $void_reason
  */
 #[Fillable(['settlement_date', 'filename', 'digest', 'imported_by'])]
 final class ReconciliationBatch extends Model
@@ -21,6 +24,6 @@ final class ReconciliationBatch extends Model
 
     protected function casts(): array
     {
-        return ['settlement_date' => 'immutable_date'];
+        return ['settlement_date' => 'immutable_date', 'voided_at' => 'immutable_datetime'];
     }
 }

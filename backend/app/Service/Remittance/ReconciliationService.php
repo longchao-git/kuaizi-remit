@@ -55,6 +55,9 @@ final class ReconciliationService
             $batch = $this->batches->createOnce($digest, [
                 'settlement_date' => $date, 'filename' => $filename, 'imported_by' => $staff,
             ]);
+            if ($batch->voided_at !== null) {
+                return Result::fail('相同内容的批次已作废，请导入更正后的文件', 409);
+            }
             $created = $batch->wasRecentlyCreated;
             if ($created) {
                 $orders = $this->orders->forReconciliation(array_column($entries, 'order_reference'));
@@ -70,6 +73,13 @@ final class ReconciliationService
     public function review(int $batch, int $line, int $staff, string $note): Result
     {
         return $this->database->transaction(function () use ($batch, $line, $staff, $note): Result {
+            $locked = $this->batches->lockBatch($batch);
+            if ($locked === null) {
+                return Result::fail('对账批次不存在', 404);
+            }
+            if ($locked->voided_at !== null) {
+                return Result::fail('该批次已作废，无法复核', 409);
+            }
             $row = $this->batches->lockLine($batch, $line);
             if ($row === null) {
                 return Result::fail('该批次没有此明细', 404);
@@ -80,6 +90,25 @@ final class ReconciliationService
             $this->batches->review($row, $staff, $note);
 
             return Result::success($this->formatLine($row), '复核已记录');
+        }, attempts: 3);
+    }
+
+    /** 作废只撤下此批次的财务依据，原始明细和订单资金状态均保留。 */
+    public function voidBatch(int $batch, int $staff, string $reason): Result
+    {
+        return $this->database->transaction(function () use ($batch, $staff, $reason): Result {
+            $locked = $this->batches->lockBatch($batch);
+            if ($locked === null) {
+                return Result::fail('对账批次不存在', 404);
+            }
+            if ($locked->voided_at !== null && $locked->void_reason !== $reason) {
+                return Result::fail('该批次已作废，请刷新', 409);
+            }
+            if ($locked->voided_at === null) {
+                $this->batches->voidBatch($locked, $staff, $reason);
+            }
+
+            return Result::success(['id' => (string) $batch, 'voided_at' => $locked->voided_at?->toISOString()], '对账批次已作废');
         }, attempts: 3);
     }
 
@@ -98,11 +127,16 @@ final class ReconciliationService
         $status = $order === null ? null : $this->orderStatus($order);
         $amountDiffers = $amount !== $entry['imported_minor'];
         $statusDiffers = $entry['imported_status'] !== null && $status !== $entry['imported_status'];
+        $details = $entry['financial_details'] ?? null;
+        $tradeDiffers = $details !== null && ($order?->provider_trade_id !== $details['provider_trade_id']
+            || $order->provider_checked_at === null || RemittanceChannels::isSimulated($order->channel_scope ?? ''));
 
         return [
             'batch_id' => $batch, ...$entry, 'expected_minor' => $amount, 'expected_status' => $status,
+            'financial_details' => $details === null ? null : json_encode($details, JSON_THROW_ON_ERROR),
             'result' => match (true) {
                 $order === null => 'missing',
+                $tradeDiffers => 'trade',
                 $amountDiffers && $statusDiffers => 'amount_status',
                 $amountDiffers => 'amount',
                 $statusDiffers => 'status',
@@ -138,15 +172,22 @@ final class ReconciliationService
             'filename' => $batch->filename,
             'imported_by' => $batch->imported_by === null ? null : (string) $batch->imported_by,
             'created_at' => $batch->created_at->toISOString(),
+            'voided_at' => $batch->voided_at?->toISOString(),
+            'voided_by' => $batch->voided_by === null ? null : (string) $batch->voided_by,
+            'void_reason' => $batch->void_reason,
             'line_count' => $total,
             'matched_count' => $total - $differences,
             'difference_count' => $differences,
-            'pending_count' => (int) $batch->getAttribute('pending_count'),
+            'pending_count' => $batch->voided_at === null ? (int) $batch->getAttribute('pending_count') : 0,
         ];
     }
 
     private function formatLine(ReconciliationLine $row): array
     {
+        $details = $row->financial_details ?? [];
+        $actualProfit = $row->result === 'matched' && isset($details['net_revenue_minor'], $details['actual_cost_minor'])
+            ? $details['net_revenue_minor'] - $details['actual_cost_minor'] : null;
+
         return [
             'id' => (string) $row->id,
             'order_reference' => $row->order_reference,
@@ -155,6 +196,8 @@ final class ReconciliationService
             'imported_status' => $row->imported_status,
             'expected_status' => $row->expected_status,
             'result' => $row->result,
+            'financial_details' => $row->financial_details,
+            'actual_profit_minor' => $actualProfit,
             'reviewed_by' => $row->reviewed_by === null ? null : (string) $row->reviewed_by,
             'review_note' => $row->review_note,
             'reviewed_at' => $row->reviewed_at?->toISOString(),

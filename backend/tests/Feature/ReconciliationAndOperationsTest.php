@@ -79,6 +79,71 @@ final class ReconciliationAndOperationsTest extends TestCase
             ->assertJsonPath('data.total', 1)->assertJsonPath('data.list.0.operator_id', (string) $finance->id);
     }
 
+    public function test_matched_financial_csv_reports_actual_profit_and_exposes_refund_details_only_to_owner(): void
+    {
+        $finance = User::factory()->create(['is_platform_staff' => true, 'platform_role' => 'finance']);
+        $member = User::factory()->create();
+        $other = User::factory()->create();
+        $reference = $this->order($member, '00', '06', '04');
+        DB::table('remittance_orders')->where('reference', $reference)->update([
+            'provider_trade_id' => 'confirmed-trade', 'provider_checked_at' => now(),
+        ]);
+        $details = ['refund_amount_minor' => 10001, 'refund_reference' => 'refund-123', 'refund_completed_at' => '2026-11-14T14:30:00Z'];
+        $header = 'order_id,amount_eur,status,provider_trade_id,settlement_eur,net_revenue_eur,actual_cost_eur,refund_amount_eur,refund_completed_at,refund_reference';
+        $row = "$reference,100.01,refunded,confirmed-trade,0.00,-0.10,0.25,100.01,2026-11-14T14:30:00Z,refund-123";
+        $path = '/api/app/remittance/orders/'.$reference;
+
+        $this->login($finance);
+        $missingTrade = str_replace('confirmed-trade', 'incorrect-trade', $row);
+        $mismatch = $this->upload($header."\n".$missingTrade)->assertOk()->json('data.id');
+        $this->getJson(self::RECON.'/'.$mismatch.'/lines')->assertOk()
+            ->assertJsonPath('data.list.0.result', 'trade')->assertJsonPath('data.list.0.actual_profit_minor', null);
+        $this->login($member);
+        $this->getJson($path)->assertOk()->assertJsonMissingPath('data.refund_details');
+
+        $this->login($finance);
+        $batch = $this->upload($header."\n".$row)->assertOk()->json('data.id');
+        $this->upload($header."\n".$row)->assertOk()->assertJsonPath('data.reused', true);
+        $this->getJson(self::RECON.'/'.$batch.'/lines')->assertOk()->assertJsonPath('data.list.0.result', 'matched')
+            ->assertJsonPath('data.list.0.financial_details.settlement_minor', 0)->assertJsonPath('data.list.0.actual_profit_minor', -35);
+        $export = $this->get(self::RECON.'/'.$batch.'/export')->assertOk()->streamedContent();
+        $this->assertStringContainsString('confirmed-trade,0.00,-0.10,0.25,-0.35,100.01', $export);
+
+        $this->login($other);
+        $this->getJson($path)->assertNotFound();
+        $this->login($member);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.refund_details', $details);
+        $this->getJson('/api/app/remittance/orders')->assertOk()->assertJsonMissingPath('data.list.0.refund_details');
+
+        $this->login($finance);
+        $conflicting = $header."\n".str_replace('refund-123', 'conflicting-reference', $row);
+        $incorrectBatch = $this->upload($conflicting)->assertOk()->json('data.id');
+        $this->login($member);
+        $this->getJson($path)->assertOk()->assertJsonMissingPath('data.refund_details');
+        $void = self::RECON.'/'.$incorrectBatch.'/void';
+        $this->putJson($void, ['reason' => '追踪号录入错误'])->assertForbidden();
+
+        $this->login($finance);
+        $this->putJson($void, ['reason' => '   '])->assertUnprocessable();
+        $this->putJson($void, ['reason' => '追踪号录入错误'])->assertOk();
+        $this->putJson($void, ['reason' => '追踪号录入错误'])->assertOk();
+        $this->putJson($void, ['reason' => '其他原因'])->assertConflict();
+        $this->getJson(self::RECON.'?status=voided')->assertOk()
+            ->assertJsonPath('data.total', 1)->assertJsonPath('data.list.0.id', $incorrectBatch)
+            ->assertJsonPath('data.list.0.void_reason', '追踪号录入错误');
+        $this->getJson(self::RECON.'/'.$incorrectBatch.'/lines')->assertOk()->assertJsonPath('data.total', 1);
+        $this->upload($conflicting)->assertConflict();
+        $auditor = User::factory()->create(['is_platform_staff' => true]);
+        config(['remit.platform_admin_emails' => [$auditor->email]]);
+        $this->login($auditor);
+        $this->getJson('/api/admin/remittance/audit?action=reconciliation_voided')->assertOk()
+            ->assertJsonPath('data.total', 1)->assertJsonPath('data.list.0.reference_id', $incorrectBatch)
+            ->assertJsonPath('data.list.0.operator_id', (string) $finance->id);
+
+        $this->login($member);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.refund_details', $details)->assertJsonPath('data.refund_code', '04');
+    }
+
     public function test_invalid_reconciliation_file_does_not_write_partial_batches(): void
     {
         $this->login(User::factory()->create(['is_platform_staff' => true, 'platform_role' => 'finance']));
@@ -90,6 +155,8 @@ final class ReconciliationAndOperationsTest extends TestCase
         $this->upload("order_id,amount_eur\n$id,10.001")->assertUnprocessable();
         $this->upload("order_id,amount_eur\n$id,\"10")->assertUnprocessable();
         $this->upload("order_id,amount_eur,status\n$id,100,06")->assertUnprocessable();
+        $this->upload("order_id,amount_eur,status,refund_amount_eur\n$id,100,refunded,90.00")->assertUnprocessable();
+        $this->upload("order_id,amount_eur,status,provider_trade_id,refund_completed_at\n$id,100,refunded,verified-trade,2026-02-31T14:00:00Z")->assertUnprocessable();
         $this->upload("order_id,amount_eur\n")->assertUnprocessable();
         $this->assertDatabaseCount('remittance_reconciliation_batches', 0);
         $this->assertDatabaseCount('remittance_reconciliation_lines', 0);

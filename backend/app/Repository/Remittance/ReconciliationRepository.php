@@ -32,8 +32,10 @@ final class ReconciliationRepository extends AbstractRepository
             ->when($date !== null, fn (Builder $query) => $query->whereDate('settlement_date', $date))
             ->when($reference !== null, fn (Builder $query) => $query->whereIn('id',
                 $this->lines()->select('batch_id')->where('order_reference', $reference)));
-        if ($status !== null) {
-            $query->whereExists($pending->selectRaw('1')->toBase(), not: $status === 'reviewed');
+        if ($status === 'voided') {
+            $query->whereNotNull('voided_at');
+        } elseif ($status !== null) {
+            $query->whereNull('voided_at')->whereExists($pending->selectRaw('1')->toBase(), not: $status === 'reviewed');
         }
 
         return $query->orderByDesc('id')->paginate(20, page: $page);
@@ -58,12 +60,23 @@ final class ReconciliationRepository extends AbstractRepository
         return $this->query()->whereKey($batch)->exists();
     }
 
+    public function lockBatch(int $batch): ?ReconciliationBatch
+    {
+        return $this->query()->lockForUpdate()->find($batch);
+    }
+
+    public function voidBatch(ReconciliationBatch $batch, int $staff, string $reason): void
+    {
+        $batch->forceFill(['voided_by' => $staff, 'void_reason' => $reason, 'voided_at' => now()])->saveOrFail();
+    }
+
     public function linePage(int $batch, int $page, string $filter): LengthAwarePaginator
     {
         $query = $this->lines()->where('batch_id', $batch)->orderBy('id');
         match ($filter) {
             'differences' => $query->where('result', '!=', 'matched'),
-            'pending' => $query->where('result', '!=', 'matched')->whereNull('reviewed_at'),
+            'pending' => $query->where('result', '!=', 'matched')->whereNull('reviewed_at')
+                ->whereIn('batch_id', $this->query()->select('id')->whereNull('voided_at')),
             default => null,
         };
 
@@ -73,6 +86,20 @@ final class ReconciliationRepository extends AbstractRepository
     public function batchLines(int $batch): Collection
     {
         return $this->lines()->where('batch_id', $batch)->orderBy('id')->get();
+    }
+
+    /** 订单及上游交易编号均匹配的已退款明细。冲突的文件不作为会员展示依据。 */
+    public function refundDetails(string $reference, string $trade): ?array
+    {
+        $fields = array_flip(['refund_amount_minor', 'refund_reference', 'refund_completed_at']);
+        $rows = $this->lines()->where('order_reference', $reference)->where('result', 'matched')
+            ->where('imported_status', 'refunded')->where('financial_details->provider_trade_id', $trade)
+            ->whereIn('batch_id', $this->query()->select('id')->whereNull('voided_at'))
+            ->get(['financial_details'])
+            ->map(static fn (ReconciliationLine $line) => array_intersect_key($line->financial_details, $fields))
+            ->filter()->uniqueStrict()->values();
+
+        return $rows->count() === 1 ? $rows->first() : null;
     }
 
     public function lockLine(int $batch, int $line): ?ReconciliationLine

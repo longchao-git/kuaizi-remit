@@ -7,6 +7,7 @@ use App\Common\Result;
 use App\Model\Remittance\RemittanceOrder;
 use App\Model\Remittance\RemittanceOrderHistoryEntry;
 use App\Model\System\User;
+use App\Repository\Remittance\ReconciliationRepository;
 use App\Repository\Remittance\RemittanceCouponRepository;
 use App\Repository\Remittance\RemittanceOrderHistoryRepository;
 use App\Repository\Remittance\RemittanceOrderRepository;
@@ -39,6 +40,7 @@ final class RemittanceOrderService
         private YabandMaterialRequestRepository $materials,
         private MemberMaterialReminder $materialReminder,
         private RemittanceOrderHistoryRepository $history,
+        private ReconciliationRepository $reconciliation,
     ) {}
 
     /** 返回保存的订单。App 始终带当前会员编号作为归属条件。 */
@@ -424,6 +426,14 @@ final class RemittanceOrderService
                     && $order->getRawOriginal('sepa_transfer') !== null) {
                     $result['sepa_transfer'] = $order->sepa_transfer;
                 }
+            }
+        }
+
+        if ($paymentDetails && ! $staff && ! $simulated && $order->refund_code === '04'
+            && $order->provider_checked_at !== null && $order->provider_trade_id !== null) {
+            $details = $this->reconciliation->refundDetails($order->reference, $order->provider_trade_id);
+            if ($details !== null) {
+                $result['refund_details'] = $details;
             }
         }
 
