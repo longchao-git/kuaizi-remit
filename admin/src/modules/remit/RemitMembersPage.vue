@@ -76,11 +76,35 @@
             <el-descriptions-item label="当前状态">
               <el-tag :type="detail.kyc_code === '5004' ? 'success' : 'info'">{{ kycStatus(detail) }}</el-tag>
             </el-descriptions-item>
+            <el-descriptions-item label="身份验证">{{ verificationLabel(detail.kyc_details.idv_code, idvLabels) }}</el-descriptions-item>
+            <el-descriptions-item label="资料审核">{{ verificationLabel(detail.kyc_details.profile_code, profileLabels) }}</el-descriptions-item>
+            <el-descriptions-item label="汇款资格">
+              {{ detail.kyc_details.remittance_enabled === true ? '已开通' : detail.kyc_details.remittance_enabled === false ? '未开通' : verificationLabel(detail.kyc_details.remittance_code, remitLabels) }}
+            </el-descriptions-item>
+            <el-descriptions-item label="状态记录更新时间（马德里）">{{ formatDate(detail.kyc_details.updated_at) }}</el-descriptions-item>
           </el-descriptions>
           <div v-if="canViewOrders || canSupport" class="member-actions">
             <el-button v-if="canViewOrders" link type="primary" @click="openMemberOrders(detail.id)">查看汇款订单</el-button>
             <el-button v-if="canSupport" link type="primary" @click="openConversation(detail.id)">查看会话</el-button>
           </div>
+        </el-card>
+        <el-card class="remit-card" shadow="never">
+          <template #header><h2>收款账户资料</h2></template>
+          <el-alert v-if="draftError" :title="draftError" type="error" :closable="false" />
+          <el-table v-else v-loading="draftLoading" :data="payoutDrafts" empty-text="暂无收款账户资料">
+            <el-table-column label="到账方式" min-width="110">
+              <template #default="{ row }">{{ row.payout_method === 'wechat' ? '微信' : '银行卡' }}</template>
+            </el-table-column>
+            <el-table-column prop="masked_account" label="脱敏账号" min-width="125" />
+            <el-table-column label="核验状态" min-width="120">
+              <template #default><el-tag type="info">待核验</el-tag></template>
+            </el-table-column>
+            <el-table-column label="更新时间（马德里）" min-width="160">
+              <template #default="{ row }">{{ formatDate(row.updated_at) }}</template>
+            </el-table-column>
+          </el-table>
+          <el-pagination v-if="draftTotal > 20" :current-page="draftPage" :total="draftTotal" :page-size="20"
+            layout="prev, pager, next" @current-change="loadPayoutDrafts" />
         </el-card>
         <el-card v-if="canViewOrders" class="remit-card recent-member-orders" shadow="never">
           <template #header><h2>最近汇款订单</h2></template>
@@ -114,8 +138,8 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/utils/error'
 import {
-  listMembers, listRecentMemberOrders, sendMemberNotice,
-  type MemberOrderSummary, type MemberRow, type NoticeDraft
+  getMember, listMemberPayoutDrafts, listMembers, listRecentMemberOrders, sendMemberNotice,
+  type MemberDetail, type MemberOrderSummary, type MemberPayoutDraft, type MemberRow, type NoticeDraft
 } from './repository/remitOperationsRepository'
 
 const router = useRouter()
@@ -125,6 +149,9 @@ const canSupport = computed(() => staff.permissions.includes('remit:support:repl
 const canNotify = computed(() => staff.permissions.includes('remit:notifications:send'))
 const canViewOrders = computed(() => staff.permissions.includes('remit:orders:view'))
 const kycLabels: Record<string, string> = { '5001': '待认证', '5002': '审核中', '5003': '需更新', '5004': '已通过' }
+const idvLabels: Record<string, string> = { '2001': '待验证', '2002': '需重新验证', '2006': '已通过', '2008': '已失效' }
+const profileLabels: Record<string, string> = { '3001': '待提交', '3002': '已批准', '3003': '未通过', '3004': '已过期' }
+const remitLabels: Record<string, string> = { '4001': '已开通', '4002': '未开通' }
 const dateTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short', hour12: false
 })
@@ -134,11 +161,19 @@ function kycStatus(member: MemberRow): string {
   if (!member.kyc_registered) return '未发起'
   return (member.kyc_code && kycLabels[member.kyc_code]) || '待同步'
 }
+function verificationLabel(code: string | null, labels: Record<string, string>) {
+  return code ? (labels[code] || `状态 ${code}`) : '待同步'
+}
 const rows = ref<MemberRow[]>([])
 const selected = computed(() => typeof route.query.member === 'string' ? route.query.member : '')
-const detail = ref<MemberRow>()
+const detail = ref<MemberDetail>()
 const detailLoading = ref(false)
 const detailError = ref('')
+const payoutDrafts = ref<MemberPayoutDraft[]>([])
+const draftPage = ref(1)
+const draftTotal = ref(0)
+const draftLoading = ref(false)
+const draftError = ref('')
 const recentOrders = ref<MemberOrderSummary[]>([])
 const ordersLoading = ref(false)
 const ordersError = ref('')
@@ -157,6 +192,7 @@ const sendError = ref('')
 let keyword = ''
 let pending: { member: string; draft: NoticeDraft } | undefined
 let detailVersion = 0
+let draftVersion = 0
 
 function formatDate(value: string | null) {
   return value ? dateTime.format(new Date(value)) : '—'
@@ -203,6 +239,12 @@ watch([() => detail.value?.id, canViewOrders], async ([member, allowed], _, onCl
 
 watch(selected, async (member) => {
   const version = ++detailVersion
+  draftVersion++
+  payoutDrafts.value = []
+  draftLoading.value = false
+  draftError.value = ''
+  draftPage.value = 1
+  draftTotal.value = 0
   detail.value = undefined
   detailError.value = ''
   detailLoading.value = false
@@ -213,16 +255,34 @@ watch(selected, async (member) => {
   }
   detailLoading.value = true
   try {
-    const result = await listMembers(1, member)
+    const result = await getMember(member)
     if (version !== detailVersion) return
-    detail.value = result.list.find((row) => row.id === member)
-    if (!detail.value) detailError.value = '会员不存在'
+    detail.value = result
+    void loadPayoutDrafts(1)
   } catch (reason) {
     if (version === detailVersion) detailError.value = getErrorMessage(reason, '读取会员详情失败')
   } finally {
     if (version === detailVersion) detailLoading.value = false
   }
 }, { immediate: true })
+
+async function loadPayoutDrafts(next: number) {
+  if (!detail.value || detail.value.id !== selected.value) return
+  const version = ++draftVersion
+  draftLoading.value = true
+  draftError.value = ''
+  try {
+    const result = await listMemberPayoutDrafts(detail.value.id, next)
+    if (version !== draftVersion) return
+    payoutDrafts.value = result.list
+    draftTotal.value = result.total
+    draftPage.value = result.page
+  } catch (reason) {
+    if (version === draftVersion) draftError.value = getErrorMessage(reason, '读取收款账户资料失败')
+  } finally {
+    if (version === draftVersion) draftLoading.value = false
+  }
+}
 
 async function load(next: number) {
   if (loading.value) return

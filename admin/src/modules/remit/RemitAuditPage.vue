@@ -42,6 +42,7 @@ const auditActions = {
   notice_sent: '发送站内通知',
   reconciliation_imported: '导入对账批次',
   reconciliation_reviewed: '复核对账差异',
+  order_note_added: '添加订单客服备注',
 }
 type AuditAction = keyof typeof auditActions
 interface AuditRecord {

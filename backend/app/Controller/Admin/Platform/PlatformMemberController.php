@@ -6,6 +6,7 @@ use App\Common\ResponseResult;
 use App\Controller\AbstractController;
 use App\Model\System\User;
 use App\Service\Notification\MemberNotificationService;
+use App\Service\Remittance\MemberPayoutAccountDraftService;
 use App\Service\System\PlatformMemberService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,25 @@ final class PlatformMemberController extends AbstractController
         $result = $members->page($input['keyword'] ?? '', (int) ($input['page'] ?? 1));
 
         return $this->success($result->getData());
+    }
+
+    public function show(User $member, PlatformMemberService $members): JsonResponse
+    {
+        abort_if($member->is_platform_staff, 404);
+
+        return $this->success($members->detail($member));
+    }
+
+    /** 员工只读的脱敏资料，不能用于提交款项。 */
+    public function payoutAccountDrafts(Request $request, User $member, MemberPayoutAccountDraftService $drafts): JsonResponse
+    {
+        abort_if($member->is_platform_staff, 404);
+        $input = $request->validate(['page' => ['sometimes', 'integer', 'between:1,1000000']]);
+        $result = $drafts->page($member->getKey(), (int) ($input['page'] ?? 1))->getData();
+        $fields = array_flip(['reference', 'payout_method', 'masked_account', 'status', 'updated_at']);
+        $result['list'] = array_map(static fn (array $draft) => array_intersect_key($draft, $fields), $result['list']);
+
+        return $this->success($result);
     }
 
     /** 发送一条站内通知，重试时使用同一个 request_id。 */
