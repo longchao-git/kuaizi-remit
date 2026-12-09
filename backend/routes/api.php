@@ -111,9 +111,9 @@ Route::middleware('auth:sanctum')->prefix('admin/remittance')->group(function ()
     Route::post('/margin-preview', RemittanceMarginController::class)
         ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RULES);
     Route::get('/margin-preview/costs/{method}', [RemittanceMarginController::class, 'costs'])
-        ->whereIn('method', ['sepa', 'applePay', 'card'])->middleware(RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RULES);
+        ->whereIn('method', ['sepa', 'applePay', 'card', 'ideal'])->middleware(RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RULES);
     Route::put('/margin-preview/costs/{method}', [RemittanceMarginController::class, 'saveCosts'])
-        ->whereIn('method', ['sepa', 'applePay', 'card'])
+        ->whereIn('method', ['sepa', 'applePay', 'card', 'ideal'])
         ->middleware([RequirePlatformPermission::class.':'.RemittancePermission::MANAGE_RULES, 'throttle:20,1,remit-preview-costs:']);
     Route::get('/members', [PlatformMemberController::class, 'index'])
         ->middleware(RequirePlatformPermission::class.':'.RemittancePermission::VIEW_MEMBERS);

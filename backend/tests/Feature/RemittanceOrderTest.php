@@ -133,6 +133,8 @@ final class RemittanceOrderTest extends TestCase
             ->getJson('/api/admin/remittance/orders?member_id='.$bob->id)->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.list.0.reference', $otherOrder);
         $this->postJson('/api/admin/remittance/orders/'.$order.'/refresh')->assertForbidden();
+        $this->getJson('/api/admin/remittance/orders?payment_method=ideal')->assertOk()
+            ->assertJsonPath('data.total', 0);
     }
 
     public function test_member_order_status_is_scoped_and_applied_before_pagination(): void

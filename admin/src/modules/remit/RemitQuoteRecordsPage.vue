@@ -99,7 +99,7 @@ interface Margin {
   below_minimum?: boolean
 }
 
-const fundingLabels: Record<string, string> = { sepa: 'SEPA', applePay: 'Apple Pay', card: '银行卡' }
+const fundingLabels: Record<string, string> = { sepa: 'SEPA', applePay: 'Apple Pay', card: '银行卡', ideal: 'iDEAL' }
 const payoutLabels: Record<string, string> = { wechat: '微信', bank: '银行卡' }
 const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' })
 const yuan = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' })

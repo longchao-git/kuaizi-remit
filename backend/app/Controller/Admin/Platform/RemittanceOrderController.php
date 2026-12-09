@@ -18,7 +18,7 @@ final class RemittanceOrderController extends AbstractController
             'page' => ['sometimes', 'integer', 'between:1,1000000'],
             'reference' => ['nullable', 'uuid'],
             'member_id' => ['nullable', 'integer', 'min:1'],
-            'payment_method' => ['nullable', 'in:sepa,applePay,card'],
+            'payment_method' => ['nullable', 'in:sepa,applePay,card,ideal'],
             'payout_method' => ['nullable', 'in:wechat,bank'],
             'status' => ['nullable', 'in:pending_payment,processing,paid_out,refunding,refunded,exception'],
         ]);

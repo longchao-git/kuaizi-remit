@@ -103,7 +103,7 @@ final class RemittanceRuleController extends AbstractController
                 'between:'.QuoteCalculator::MIN_PRINCIPAL_MINOR.','.QuoteCalculator::MAX_PRINCIPAL_MINOR,
             ],
             'rate_ten_thousandths' => ['required', 'integer:strict', 'between:1,1000000'],
-            'payment_method' => ['required', 'in:sepa,applePay,card'],
+            'payment_method' => ['required', 'in:sepa,applePay,card,ideal'],
             'payout_method' => ['required', 'in:wechat,bank'],
             'simulate_first_order' => ['sometimes', 'boolean:strict'],
         ])));

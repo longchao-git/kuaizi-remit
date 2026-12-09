@@ -40,7 +40,12 @@ interface Costs {
 }
 
 const emit = defineEmits<{ close: [] }>()
-const channels = [{ value: 'sepa', label: 'SEPA' }, { value: 'applePay', label: 'Apple Pay' }, { value: 'card', label: '银行卡' }]
+const channels = [
+  { value: 'sepa', label: 'SEPA' },
+  { value: 'applePay', label: 'Apple Pay' },
+  { value: 'card', label: '银行卡' },
+  { value: 'ideal', label: 'iDEAL' },
+]
 const method = ref('sepa')
 const fixed = ref<number>()
 const rate = ref<number>()

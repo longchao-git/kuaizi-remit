@@ -62,6 +62,33 @@ class RemittanceRulesTest extends TestCase
         $this->postJson('/api/admin/remittance/quote-preview', [...$preview, 'principal_minor' => 10])->assertOk()
             ->assertJsonPath('data.principal_minor', 10)->assertJsonPath('data.payout_minor', 81);
 
+        config([
+            'remit.channel' => 'yaband',
+            'yaband_remit.environment' => 'sandbox',
+            'yaband_remit.mid' => '700001',
+            'yaband_remit.base_url' => 'https://remittestv2.yabandpay.com',
+            'yaband_remit.sandbox_bank_checkout_enabled' => true,
+            'yaband_remit.payment_redirect_url' => 'https://app.example.test/payment/return',
+            'yaband_remit.payment_notify_url' => 'https://app.example.test/callbacks/yaband/remit/transaction',
+            'yaband_remit.sandbox_ideal_fee_basis_points' => 80,
+        ]);
+        $ideal = [...$preview, 'payment_method' => 'ideal', 'principal_minor' => 10_000];
+        $this->postJson('/api/admin/remittance/quote-preview', $ideal)->assertOk()
+            ->assertJsonPath('data.channel_fee_minor', 80)->assertJsonPath('data.total_payable_minor', 10_679);
+        $this->postJson('/api/admin/remittance/quote-preview', [...$ideal, 'payout_method' => 'wechat'])
+            ->assertJsonPath('code', 422);
+        config(['yaband_remit.sandbox_ideal_fee_basis_points' => null]);
+        $this->postJson('/api/admin/remittance/quote-preview', $ideal)->assertJsonPath('code', 409);
+        $this->assertDatabaseCount('remittance_orders', 0);
+
+        $costs = ['fixed_cost_minor' => 20, 'cost_basis_points' => 45, 'minimum_margin_minor' => 35];
+        $this->putJson('/api/admin/remittance/margin-preview/costs/ideal', $costs)->assertOk()
+            ->assertJsonPath('data.settings', $costs);
+        $this->getJson('/api/admin/remittance/margin-preview/costs/ideal')->assertOk()
+            ->assertJsonPath('data.settings', $costs);
+        $this->getJson('/api/admin/remittance/margin-preview/costs/sepa')->assertOk()
+            ->assertJsonPath('data.settings', null);
+
         $rules['payment']['card']['basis_points'] = 10_001;
         $this->putJson('/api/admin/remittance/rules', $rules)->assertUnprocessable();
         $this->getJson('/api/admin/remittance/rules')->assertJsonPath('data.payment.card.basis_points', 95);

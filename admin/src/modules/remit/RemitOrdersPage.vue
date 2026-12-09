@@ -232,7 +232,7 @@ const statusLabels = [
 ] as const
 const summaryLabels = [['total', '全部订单'], ...statusLabels] as const
 type Summary = Record<(typeof summaryLabels)[number][0], number>
-const paymentLabels: Record<string, string> = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '银行卡付款' }
+const paymentLabels: Record<string, string> = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: '银行卡付款', ideal: 'iDEAL' }
 const payoutLabels: Record<string, string> = { wechat: '微信收款', bank: '银行卡收款' }
 const canSync = computed(() => staff.permissions.includes('remit:orders:sync'))
 const canSupport = computed(() => staff.permissions.includes('remit:support:reply'))

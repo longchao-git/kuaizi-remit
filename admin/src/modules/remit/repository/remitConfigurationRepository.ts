@@ -26,6 +26,8 @@ export interface ReconciliationBatch {
   filename: string
   imported_by: string | null
   created_at: string
+  voided_at?: string | null
+  void_reason?: string | null
   line_count: number
   matched_count: number
   difference_count: number
@@ -39,7 +41,17 @@ export interface ReconciliationLine {
   expected_minor: number | null
   imported_status: string | null
   expected_status: string | null
-  result: 'matched' | 'missing' | 'amount' | 'status' | 'amount_status'
+  result: 'matched' | 'missing' | 'amount' | 'status' | 'amount_status' | 'trade'
+  financial_details?: {
+    provider_trade_id: string
+    settlement_minor?: number
+    net_revenue_minor?: number
+    actual_cost_minor?: number
+    refund_amount_minor?: number
+    refund_completed_at?: string
+    refund_reference?: string
+  } | null
+  actual_profit_minor?: number | null
   reviewed_by: string | null
   reviewed_at: string | null
   review_note: string | null
@@ -60,6 +72,8 @@ export const listLines = (batch: string, page: number, filter: LineFilter) =>
   get<Page<ReconciliationLine>>(recon + '/' + batch + '/lines', { page, filter })
 export const reviewLine = (batch: string, line: string, note: string) =>
   put<ReconciliationLine>(recon + '/' + batch + '/lines/' + line, { note })
+export const voidBatch = (batch: string, reason: string) =>
+  put<{ id: string; voided_at: string }>(recon + '/' + batch + '/void', { reason })
 export const exportBatch = (batch: string) => get<Blob>(recon + '/' + batch + '/export', undefined, { responseType: 'blob' })
 
 export function importBatch(file: File, date: string) {

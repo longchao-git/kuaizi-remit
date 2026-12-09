@@ -9,6 +9,7 @@ use App\Model\Remittance\RemittanceRuleRevision;
 use App\Model\System\User;
 use App\Repository\Remittance\RemittanceRuleRepository;
 use App\Repository\Remittance\RemittanceRuleRevisionRepository;
+use App\Service\Remittance\Yaband\YabandBankCheckout;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Database\DatabaseManager;
 
@@ -143,7 +144,19 @@ final class RemittanceRuleService
     /** 按运营输入试算，支持模拟首单免基础费。 */
     public function preview(array $input): Result
     {
-        return $this->calculate($input, $input['rate_ten_thousandths'], $input['simulate_first_order'] ?? false);
+        $idealFee = null;
+        if ($input['payment_method'] === YabandBankCheckout::METHOD) {
+            if ($input['payout_method'] !== 'bank') {
+                return Result::fail('iDEAL 当前仅支持银行卡收款试算', 422);
+            }
+            $scope = app(RemittanceChannels::class)->yabandScope();
+            $idealFee = YabandBankCheckout::idealFee($scope, config('yaband_remit.environment') === 'sandbox');
+            if ($idealFee === null) {
+                return Result::fail('当前环境尚未配置可用的 iDEAL 费率', 409);
+            }
+        }
+
+        return $this->calculate($input, $input['rate_ten_thousandths'], $input['simulate_first_order'] ?? false, idealFee: $idealFee);
     }
 
     /** 使用服务器汇率计算报价。固定码测试账号使用独立的演示费率和时效。 */

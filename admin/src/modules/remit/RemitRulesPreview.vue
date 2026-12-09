@@ -100,12 +100,13 @@
           <template #header><h2>报价试算</h2></template>
           <el-form label-position="top">
             <el-form-item label="付款渠道">
-              <el-select v-model="paymentMethod" class="select">
+              <el-select v-model="previewPaymentMethod" class="select">
                 <el-option v-for="(label, key) in paymentLabels" :key="key" :label="label" :value="key" />
+                <el-option v-if="connected" label="iDEAL" value="ideal" />
               </el-select>
             </el-form-item>
             <el-form-item label="人民币收款渠道">
-              <el-select v-model="payoutMethod" class="select">
+              <el-select v-model="previewPayoutMethod" class="select" :disabled="previewIdeal">
                 <el-option v-for="(label, key) in payoutLabels" :key="key" :label="label" :value="key" />
               </el-select>
             </el-form-item>
@@ -149,6 +150,18 @@ const paymentLabels = { sepa: 'SEPA 银行转账', applePay: 'Apple Pay', card: 
 const payoutLabels = { wechat: '微信收款', bank: '银行卡收款' }
 const paymentMethod = ref<keyof typeof paymentLabels>('applePay')
 const payoutMethod = ref<keyof typeof payoutLabels>('wechat')
+const previewIdeal = ref(false)
+const previewPaymentMethod = computed<keyof typeof paymentLabels | 'ideal'>({
+  get: () => previewIdeal.value ? 'ideal' : paymentMethod.value,
+  set: (method) => {
+    previewIdeal.value = method === 'ideal'
+    if (method !== 'ideal') paymentMethod.value = method
+  },
+})
+const previewPayoutMethod = computed<keyof typeof payoutLabels>({
+  get: () => previewIdeal.value ? 'bank' : payoutMethod.value,
+  set: (method) => { payoutMethod.value = method },
+})
 const amount = ref<number | undefined>(1000)
 const baseFee = ref<number | undefined>(5.99)
 const firstOrderFree = ref(true)
@@ -243,7 +256,7 @@ async function loadRules() {
   }
 }
 
-watch([amount, testRate, paymentMethod, payoutMethod, isFirstOrder], () => {
+watch([amount, testRate, previewPaymentMethod, previewPayoutMethod, isFirstOrder], () => {
   quoteInputVersion++
   serverPreview.value = null
   quoteError.value = ''
@@ -317,8 +330,8 @@ async function calculate() {
   const input = {
     principal_minor: Math.round(amount.value * 100),
     rate_ten_thousandths: Math.round(testRate.value * 10000),
-    payment_method: paymentMethod.value,
-    payout_method: payoutMethod.value,
+    payment_method: previewPaymentMethod.value,
+    payout_method: previewPayoutMethod.value,
     simulate_first_order: isFirstOrder.value
   }
   const version = quoteInputVersion
