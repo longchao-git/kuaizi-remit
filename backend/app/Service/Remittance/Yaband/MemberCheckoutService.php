@@ -84,7 +84,9 @@ final class MemberCheckoutService
         $cardPayment = $bankCheckout && $method === 'card';
         $applePay = $bankCheckout && $method === 'applePay';
         $sepaPayment = $bankCheckout && $method === 'sepa';
-        $rememberNewBankRecipient = $bankCheckout && isset($bankRecipient['relationship']);
+        $wechatPayout = $bankCheckout && ($snapshot['payout_method'] ?? 'bank') === 'wechat';
+        // 常用收款人只保存银联卡；微信到账每次填写收款人与微信绑定手机号。
+        $rememberNewBankRecipient = $bankCheckout && ! $wechatPayout && isset($bankRecipient['relationship']);
         try {
             $scope = $this->channels->storedScope($quote->channel_scope);
             if ($scope !== $this->channels->memberScope($member)) {
@@ -99,6 +101,18 @@ final class MemberCheckoutService
             }
             if ($bankCheckout !== ($bankRecipient !== null)) {
                 return Result::fail('请选择与报价一致的收款方式', 422);
+            }
+            if ($wechatPayout && $bankRecipient !== null) {
+                if (isset($bankRecipient['reference'])) {
+                    return Result::fail('微信到账请填写收款人姓名和微信绑定手机号', 422);
+                }
+                // 雅本要求微信到账的 payee.account 填收款人微信绑定的 +86 手机号。
+                if (($bankRecipient['account'] ?? null) !== ($bankRecipient['phone'] ?? null)) {
+                    return Result::fail('微信到账账号须为收款人微信绑定手机号', 422);
+                }
+            } elseif ($bankCheckout && ! isset($bankRecipient['reference'])
+                && preg_match('/\A[0-9]{12,25}\z/', (string) ($bankRecipient['account'] ?? '')) !== 1) {
+                return Result::fail('请填写正确的银联卡号', 422);
             }
             if (isset($bankRecipient['reference'])) {
                 $saved = $this->payoutDrafts->bankCardForCheckout(

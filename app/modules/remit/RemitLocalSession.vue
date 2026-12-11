@@ -133,7 +133,7 @@
       :simulated="member?.simulation_mode" :preferred-method="payoutMethod" @expired="expire" />
     <view v-else-if="payoutSelection" class="payout-selection payout-account-picker session-content">
       <view class="payout-selection-content">
-        <text class="payout-selection-note">{{ payoutSelection.bank ? '建单成功后自动保存收款资料，每笔建单时都会核验。' : member?.simulation_mode ? '测试模式 · 不会扣款' : '仅支持实名认证用户本人的到账账户，付款前将核验账户信息。' }}</text>
+        <text class="payout-selection-note">{{ payoutSelection.bank && wechatPayoutSelection ? '收款人需先在微信「微汇款」小程序开通收款；未开通时会一直显示下发中，超过 2 天未开通将原路退款。' : payoutSelection.bank ? '建单成功后自动保存收款资料，每笔建单时都会核验。' : member?.simulation_mode ? '测试模式 · 不会扣款' : '仅支持实名认证用户本人的到账账户，付款前将核验账户信息。' }}</text>
         <view class="line">
           <text class="payout-section-title">{{ payoutSelection.bank || member?.simulation_mode ? '选择收款人' : (payoutMethod === 'wechat' ? '我的微信收款账户' : '我的银行卡') }}</text>
           <button v-if="member?.simulation_mode" class="text-button recipient-manage" :disabled="busy" @tap="payoutAccountsOpen = true">管理收款人</button>
@@ -168,7 +168,16 @@
                 :aria-pressed="payoutSelection.bank.relationship === relationship" :disabled="busy"
                 @tap="selectBankRelationship(relationship)">{{ bankRecipientRelationships[relationship] }}</button>
             </view>
-            <view class="card bank-recipient-fields">
+            <view v-if="wechatPayoutSelection" class="card bank-recipient-fields">
+              <text>收款人姓（与微信实名一致）</text>
+              <input v-model="payoutSelection.bank.form.last_name" maxlength="64" placeholder="如：王" aria-label="收款人姓" :disabled="busy" @input="error = ''" />
+              <text>收款人名（与微信实名一致）</text>
+              <input v-model="payoutSelection.bank.form.first_name" maxlength="64" placeholder="如：小明" aria-label="收款人名" :disabled="busy" @input="error = ''" />
+              <text>收款人微信绑定手机号</text>
+              <input v-model="payoutSelection.bank.form.phone" type="number" maxlength="11" placeholder="请输入 +86 手机号" aria-label="收款人微信绑定手机号" :disabled="busy" @input="error = ''" />
+              <button class="text-button" :disabled="busy" @tap="showWechatPayoutGuide">如何开通微信收款？</button>
+            </view>
+            <view v-else class="card bank-recipient-fields">
               <text>持卡人姓</text>
               <input v-model="payoutSelection.bank.form.last_name" maxlength="64" placeholder="请输入姓" aria-label="持卡人姓" :disabled="busy" @input="error = ''" />
               <text>持卡人名</text>
@@ -625,6 +634,7 @@ const couponsOpen = ref(false);
 const ordersOpen = ref(false);
 const profileOpen = ref(false);
 const payoutAccountsOpen = ref(false);
+const wechatPayoutSelection = computed(() => payoutSelection.value?.quote.payout_method === 'wechat');
 const payoutAccountsView = ref<InstanceType<typeof RemitPayoutAccounts>>();
 const accountSummary = ref<MemberRemittanceSummary>();
 const accountSummaryLoading = ref(false);
@@ -1249,28 +1259,7 @@ async function selectPayoutMethod(value: string) {
   if (!payoutMethodChoiceOpen.value || busy.value) return;
   const selected = payoutMethods.find(method => method.value === value);
   if (!selected) return;
-  if (selected.value === 'wechat' && !member.value?.simulation_mode) {
-    const token = sessionService.getToken();
-    busy.value = true;
-    try {
-      const accounts = await listPayoutAccounts('wechat');
-      if (sessionService.getToken() !== token || !payoutMethodChoiceOpen.value) return;
-      if (!accounts.length) {
-        showWechatPayoutGuide();
-        return;
-      }
-    } catch (reason) {
-      if (sessionService.getToken() !== token || !payoutMethodChoiceOpen.value) return;
-      if (reason instanceof UnauthorizedError) expire();
-      else if (reason instanceof Error && reason.message === '本人收款账户核验尚未开通') showWechatPayoutGuide();
-      else uni.showToast({ title: reason instanceof Error ? reason.message : '暂无法核验微信收款账户', icon: 'none' });
-      return;
-    } finally {
-      busy.value = false;
-    }
-  }
   payoutMethod.value = selected.value;
-  if (selected.value !== 'bank' && paymentMethod.value === 'ideal') paymentMethod.value = 'sepa';
   payoutMethodChoiceOpen.value = false;
 }
 
@@ -1354,7 +1343,10 @@ function confirmOrder(locked: QuoteEstimate) {
     const priorConfirmation = confirmation.value?.quote.record_no === locked.record_no ? confirmation.value : undefined;
     const priorCard = priorConfirmation?.savedBankCard;
     const priorRecipient = priorConfirmation?.bankRecipient;
-    const saved = usesBankRecipient(locked) ? await listSavedBankCards(prior?.cards.page ?? priorConfirmation?.savedBankPage) : undefined;
+    const saved = !usesBankRecipient(locked) ? undefined
+      // 微信到账每次填写收款人姓名和微信绑定手机号，不复用银联常用收款人。
+      : locked.payout_method === 'wechat' ? { list: [], page: 1, total_pages: 0 }
+      : await listSavedBankCards(prior?.cards.page ?? priorConfirmation?.savedBankPage);
     const accounts = saved ? [] : await listPayoutAccounts(locked.payout_method);
     if (sessionService.getToken() !== token || quote.value?.record_no !== locked.record_no) return;
     if (locked.expires_at * 1000 <= Date.now()) {
@@ -1423,18 +1415,26 @@ function confirmSelectedPayout() {
       accountLabel = `${savedBankCard.last_name} ${savedBankCard.first_name} · ${bankRecipientRelationships[savedBankCard.relationship]} · ${savedBankCard.masked_account}`;
     }
     if (bank && !savedBankCard) {
+      const wechat = locked.payout_method === 'wechat';
+      const phone = bank.form.phone.trim();
       const input: BankRecipient = {
         first_name: bank.form.first_name.trim(),
         last_name: bank.form.last_name.trim(),
-        account: bank.form.account.replace(/\s/g, ''),
-        phone: bank.form.phone.trim(),
+        // 雅本微信到账的账号即收款人微信绑定的 +86 手机号。
+        account: wechat ? phone : bank.form.account.replace(/\s/g, ''),
+        phone,
         relationship: bank.relationship,
       };
-      if (!input.first_name || !input.last_name || !/^[0-9]{12,25}$/.test(input.account) || !/^1[0-9]{10}$/.test(input.phone)) {
+      if (wechat && (!input.first_name || !input.last_name || !/^1[0-9]{10}$/.test(input.phone))) {
+        throw new Error('请填写与微信实名一致的收款人姓名和微信绑定手机号');
+      }
+      if (!wechat && (!input.first_name || !input.last_name || !/^[0-9]{12,25}$/.test(input.account) || !/^1[0-9]{10}$/.test(input.phone))) {
         throw new Error('请核对持卡人姓名、银联卡号和收款手机号');
       }
       bankRecipient = input;
-      accountLabel = `${input.last_name} ${input.first_name} · ${bankRecipientRelationships[input.relationship]} · ****${input.account.slice(-4)}`;
+      accountLabel = wechat
+        ? `${input.last_name}${input.first_name} · ${bankRecipientRelationships[input.relationship]} · 微信 ${input.phone.slice(0, 3)}****${input.phone.slice(-4)}`
+        : `${input.last_name} ${input.first_name} · ${bankRecipientRelationships[input.relationship]} · ****${input.account.slice(-4)}`;
     }
     confirmation.value = {
       quote: { ...locked }, accountLabel, account, bankRecipient, savedBankCard, savedBankPage: bank?.cards.page,

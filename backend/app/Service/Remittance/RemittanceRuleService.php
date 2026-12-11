@@ -197,7 +197,10 @@ final class RemittanceRuleService
         if (! is_int($basisPoints) || $basisPoints < 0 || $basisPoints > 10_000) {
             return Result::fail('该付款方式尚未配置费率', 409);
         }
-        $eta = $settings['eta'][$input['payout_method']];
+        $eta = $settings['eta'][$input['payout_method']] ?? null;
+        if (! is_array($eta)) {
+            return Result::fail('该到账方式尚未配置预计到账规则', 409);
+        }
         $discount = $settings['first_order_free'] && $simulateFirstOrder
             ? $settings['base_fee_minor']
             : intdiv($settings['base_fee_minor'] * $discountBps + 5_000, 10_000);

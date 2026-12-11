@@ -80,7 +80,7 @@ final class YabandBankCheckoutTest extends TestCase
         app(RemittanceRuleRepository::class)->save('quote', [
             'base_fee_minor' => 500, 'first_order_free' => false, 'spread_basis_points' => 100,
             'payment' => ['sepa' => ['basis_points' => 0], 'card' => ['basis_points' => 80], 'applePay' => ['basis_points' => 90]],
-            'eta' => ['bank' => ['threshold_minor' => 100000, 'below' => '较快', 'at_or_above' => '标准']],
+            'eta' => ['bank' => ['threshold_minor' => 100000, 'below' => '较快', 'at_or_above' => '标准'], 'wechat' => ['threshold_minor' => 100000, 'below' => '较快', 'at_or_above' => '标准']],
         ]);
         $this->withToken($member->createToken('member')->plainTextToken);
         $this->app->instance(YabandRemitSigner::class, new class implements YabandRemitSigner
@@ -261,6 +261,36 @@ final class YabandBankCheckoutTest extends TestCase
         $this->assertSame(1, $this->paymentCount);
     }
 
+    public function test_wechat_payout_uses_white_label_channel_02_with_the_bound_phone_as_account(): void
+    {
+        $quote = $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'payout_method' => 'wechat'])
+            ->assertOk()->assertJsonPath('data.can_submit', true)->assertJsonPath('data.payout_method', 'wechat')->json('data');
+        $wechat = ['first_name' => '小明', 'last_name' => '王', 'account' => '13800000000', 'phone' => '13800000000',
+            'relationship' => '01', 'platform' => 'web'];
+        $checkout = [...$this->checkout($quote['record_no']), 'bank_recipient' => [...$wechat, 'account' => '13900000000']];
+        $this->postJson('/api/app/remittance/orders', $checkout)->assertUnprocessable();
+        $this->assertSame(0, $this->paymentCount);
+        $checkout['bank_recipient'] = $wechat;
+        $this->postJson('/api/app/remittance/orders', $checkout)->assertOk();
+        $payee = json_decode($this->payment['payee'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('02', $payee['channel']);
+        $this->assertSame('13800000000', $payee['account']);
+        $this->assertSame('13800000000', $payee['phone']);
+        $this->assertSame('+86', $payee['int_area_code']);
+        $this->assertSame('小明', $payee['first_name']);
+        $this->assertDatabaseCount('member_payout_account_drafts', 0);
+        $this->assertSame(1, $this->paymentCount);
+    }
+
+    public function test_bank_payout_still_requires_a_card_number_rather_than_a_phone(): void
+    {
+        $quote = $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'coupon_id' => $this->couponId])->assertOk()->json('data');
+        $checkout = $this->checkout($quote['record_no']);
+        $checkout['bank_recipient']['account'] = '13800000000';
+        $this->postJson('/api/app/remittance/orders', $checkout)->assertUnprocessable();
+        $this->assertSame(0, $this->paymentCount);
+    }
+
     public function test_estimates_keep_other_funding_methods_and_sandbox_scope_separate(): void
     {
         $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'payment_method' => 'sepa'])
@@ -269,7 +299,8 @@ final class YabandBankCheckoutTest extends TestCase
             $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'payment_method' => $method])
                 ->assertOk()->assertJsonPath('data.can_submit', false);
         }
-        $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'payout_method' => 'wechat'])->assertStatus(409);
+        $this->postJson('/api/app/remittance/quotes', [...self::QUOTE, 'payout_method' => 'wechat'])
+            ->assertOk()->assertJsonPath('data.sandbox_bank_recipient', true);
         config(['yaband_remit.environment' => 'production']);
         $this->postJson('/api/app/remittance/quotes', self::QUOTE)->assertStatus(409);
         $this->assertSame(0, $this->paymentCount);
@@ -424,8 +455,10 @@ final class YabandBankCheckoutTest extends TestCase
             $this->postJson('/app/remittance/quotes', self::QUOTE)->assertStatus(409);
             config([$key => $previous]);
         }
-        $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'payout_method' => 'wechat'])->assertStatus(409);
         Http::assertNothingSent();
+        // 微信到账与银联卡共用白标建单，正式环境同样按已配置的付款方式报价。
+        $this->postJson('/app/remittance/quotes', [...self::QUOTE, 'payout_method' => 'wechat'])
+            ->assertOk()->assertJsonPath('data.payout_method', 'wechat')->assertJsonPath('data.bank_recipient_at_checkout', true);
 
         config(['yaband_remit.production_ideal_fee_basis_points' => '0']);
         $reference = $this->postJson('/app/remittance/quotes', self::QUOTE)

@@ -55,7 +55,8 @@ final class MemberQuoteService
         $referenceRate = null;
         try {
             $scope = $this->channels->memberScope($account);
-            $isBank = $input['payout_method'] === 'bank';
+            // 银行卡与微信到账都走白标建单，收款资料在建单时由雅本校验。
+            $isBank = in_array($input['payout_method'], array_keys(YabandBankCheckout::PAYOUT_CHANNELS), true);
             $sandbox = $isBank && YabandBankCheckout::sandboxEnabled($scope);
             $idealFee = $isBank ? YabandBankCheckout::idealFee($scope, $sandbox) : null;
             $applePayFee = $isBank ? YabandBankCheckout::productionApplePayFee($scope) : null;

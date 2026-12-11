@@ -91,7 +91,8 @@ final class MemberOrderController extends AbstractController
             'bank_recipient.revision' => ['required_with:bank_recipient.reference', 'uuid', Rule::prohibitedIf(! $request->filled('bank_recipient.reference'))],
             'bank_recipient.first_name' => [$newBankCard, 'string', 'max:64'],
             'bank_recipient.last_name' => [$newBankCard, 'string', 'max:64'],
-            'bank_recipient.account' => [$newBankCard, 'string', 'regex:/\A[0-9]{12,25}\z/'],
+            // 银联卡号 12-25 位；微信到账填 11 位手机号，具体规则在下单服务按报价校验。
+            'bank_recipient.account' => [$newBankCard, 'string', 'regex:/\A[0-9]{11,25}\z/'],
             'bank_recipient.phone' => [$newBankCard, 'string', 'regex:/\A1[0-9]{10}\z/'],
             'bank_recipient.relationship' => ['sometimes', 'required', 'string', Rule::in(YabandBankCheckout::RECIPIENT_RELATIONSHIPS)],
             'bank_recipient.platform' => ['required_with:bank_recipient', 'in:android,ios,web'],

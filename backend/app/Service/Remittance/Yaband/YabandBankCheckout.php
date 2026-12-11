@@ -2,7 +2,7 @@
 
 namespace App\Service\Remittance\Yaband;
 
-/** 白标付款至银联卡，收款信息由雅本建单时校验。 */
+/** 白标付款至银联卡或微信，收款信息由雅本建单时校验。 */
 final class YabandBankCheckout
 {
     public const METHOD = 'ideal';
@@ -12,6 +12,9 @@ final class YabandBankCheckout
     public const PAYMENT_TIMEOUT_MINUTES = 5;
 
     public const RECIPIENT_RELATIONSHIPS = ['01', '04', '03', '02', '12'];
+
+    /** 人民币到账方式对应的雅本 payee.channel：银联卡 03，微信 02。 */
+    public const PAYOUT_CHANNELS = ['bank' => '03', 'wechat' => '02'];
 
     private const PROVIDER_METHODS = ['ideal' => 'iDEAL', 'card' => 'Card', 'applePay' => 'Apple Pay', 'sepa' => 'Bank Transfer'];
 
@@ -157,7 +160,7 @@ final class YabandBankCheckout
                     'account' => $recipient['account'],
                     'int_area_code' => '+86',
                     'phone' => $recipient['phone'],
-                    'channel' => '03',
+                    'channel' => self::PAYOUT_CHANNELS[$quote['payout_method'] ?? 'bank'] ?? '03',
                     'country' => 'CN',
                     'relationship' => $recipient['relationship'] ?? '01',
                     'source_of_funds' => $declaration['source_of_funds'],
