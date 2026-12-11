@@ -483,6 +483,10 @@
     width: 100%;
     height: 100%;
     opacity: 0;
+    /* iOS 真机上透明输入框仍会画出系统光标，统一藏掉，当前格已有高亮。 */
+    color: transparent;
+    caret-color: transparent;
+    text-indent: -9999px;
   }
   .digit {
     display: flex;

@@ -27,10 +27,13 @@
     <template v-else>
       <text v-if="error" class="description error" role="alert">{{ error }}</text>
       <text v-else-if="!loading && !rows.length" class="description">暂无模拟收款人</text>
-      <view v-for="row in rows" :key="row.reference" class="card line recipient-row">
-        <view class="recipient-name">
+      <text v-if="selectable && rows.length" class="description">点击收款人即可选中并返回</text>
+      <view v-for="row in rows" :key="row.reference" class="card line recipient-row"
+        :class="{ 'is-selectable': canPick(row), 'is-selected': canPick(row) && row.reference === selectedReference }">
+        <view class="recipient-name" :role="canPick(row) ? 'button' : undefined" @tap="pick(row)">
           <text class="block">{{ row.name }} · {{ recipientRelationships[row.relationship] }}</text>
-          <text class="description">{{ row.payout_method === 'bank' ? '银行卡' : '微信' }} · {{ row.account_hint }}</text>
+          <text class="description">{{ row.payout_method === 'bank' ? '银行卡' : '微信' }} · {{ row.account_hint }}{{
+            selectable && !canPick(row) ? '（与当前到账方式不同）' : '' }}</text>
         </view>
         <button class="recipient-link" @tap="open(row)">编辑</button>
       </view>
@@ -45,8 +48,8 @@ import { getErrorMessage } from '@/shared/utils/error';
 import { makeRequestId } from '@/shared/utils/requestId';
 import { listSimulatedRecipients, recipientRelationships, saveSimulatedRecipient, type RecipientInput, type RecipientRelationship, type SimulatedRecipient } from './payoutAccounts';
 
-const props = defineProps<{ preferredMethod: RecipientInput['payout_method'] }>();
-const emit = defineEmits<{ expired: [] }>();
+const props = defineProps<{ preferredMethod: RecipientInput['payout_method']; selectable?: boolean; selectedReference?: string }>();
+const emit = defineEmits<{ expired: []; select: [reference: string] }>();
 const relationshipOptions = ['04', '03', '02', '12'] as const;
 const methods = [{ value: 'bank', label: '银行卡' }, { value: 'wechat', label: '微信' }] as const;
 const rows = ref<SimulatedRecipient[]>([]);
@@ -83,6 +86,14 @@ function open(row?: SimulatedRecipient) {
   };
 }
 
+function canPick(row: SimulatedRecipient): boolean {
+  return Boolean(props.selectable) && row.payout_method === props.preferredMethod;
+}
+
+function pick(row: SimulatedRecipient) {
+  if (canPick(row) && !saving.value) emit('select', row.reference);
+}
+
 function back(): boolean {
   if (saving.value) return true;
   if (!editing.value) return false;
@@ -105,6 +116,8 @@ async function save() {
     if (!active) return;
     rows.value = [row, ...rows.value.filter(item => item.reference !== row.reference)];
     editing.value = undefined;
+    // 从选择收款人进来新增的，保存后直接选中并返回。
+    if (!revision) pick(row);
   } catch (reason) {
     failed(reason, '保存模拟收款人失败');
   } finally {
@@ -121,7 +134,9 @@ onUnmounted(() => { active = false; });
 .recipient-heading { gap: 16rpx; }
 .recipient-form { display: grid; gap: 18rpx; padding: 24rpx; }
 .recipient-row { gap: 16rpx; padding: 20rpx 24rpx; }
-.recipient-name { min-width: 0; overflow-wrap: anywhere; }
+.recipient-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.recipient-row.is-selectable { border: 2rpx solid transparent; }
+.recipient-row.is-selected { border-color: var(--remit-accent); background: #f6f4ff; }
 .recipient-input { box-sizing: border-box; width: 100%; height: 80rpx; border-radius: 18rpx; padding: 0 18rpx; background: #f5f5f7; font-size: 26rpx; }
 .recipient-options { display: flex; flex-wrap: wrap; gap: 10rpx; }
 .recipient-option, .recipient-link { margin: 0; padding: 0 16rpx; line-height: 64rpx; font-size: 25rpx; border-radius: 16rpx; }

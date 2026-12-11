@@ -2,12 +2,23 @@
   <RemitRefreshScroll class="verified-accounts-page" :refresh="load">
     <view class="body verified-accounts-content">
       <text class="payout-note">{{ simulated ? '测试模式 · 请使用模拟姓名和账号尾号' : '银联卡建单成功后，收款人会自动保存到这里。' }}</text>
-      <RemitSimulatedRecipients v-if="simulated" ref="recipients" :preferred-method="preferredMethod" @expired="emit('expired')" />
+      <RemitSimulatedRecipients v-if="simulated" ref="recipients" :preferred-method="preferredMethod" :selectable="selectable"
+        :selected-reference="selectedReference" @expired="emit('expired')" @select="reference => emit('select', reference)" />
+      <view v-if="!simulated" class="line card payout-item payout-wechat-note">
+        <view class="payout-icon" aria-hidden="true"><text>微</text></view>
+        <view class="payout-account-label">
+          <text class="block">微信到账</text>
+          <text class="description">每次汇款时填写收款人微信实名和绑定手机号，无需提前绑定。</text>
+        </view>
+      </view>
       <view v-for="group in groups" :key="group.method" class="payout-group">
         <text class="payout-group-title">{{ group.title }}</text>
         <text v-if="group.error" class="description" role="alert">{{ group.error }}</text>
         <template v-else-if="group.accounts">
-          <view v-for="account in group.accounts" :key="account.reference" class="line card payout-item">
+          <text v-if="canPick(group) && group.accounts.length" class="description">点击收款人即可选中并返回</text>
+          <view v-for="account in group.accounts" :key="account.reference" class="line card payout-item"
+            :class="{ 'is-selectable': canPick(group), 'is-selected': canPick(group) && account.reference === selectedReference }"
+            :role="canPick(group) ? 'button' : undefined" @tap="pick(group, account.reference)">
             <view class="payout-icon" aria-hidden="true">
               <text v-if="group.method === 'wechat'">微</text>
               <image v-else src="/static/remit/bank-card.svg" mode="aspectFit" />
@@ -55,15 +66,23 @@ interface AccountGroup {
   error?: string;
 }
 
-const emit = defineEmits<{ expired: [] }>();
-const props = defineProps<{ pageVisible: boolean; simulated?: boolean; preferredMethod: 'bank' | 'wechat' }>();
+const emit = defineEmits<{ expired: []; select: [reference: string, page?: number] }>();
+const props = defineProps<{
+  pageVisible: boolean;
+  simulated?: boolean;
+  preferredMethod: 'bank' | 'wechat';
+  /** 从“选择收款人”进入时为 true：点一下收款人就选中并返回。 */
+  selectable?: boolean;
+  selectedReference?: string;
+}>();
 const recipients = ref<InstanceType<typeof RemitSimulatedRecipients>>();
-const groups = ref<AccountGroup[]>([
-  { method: 'wechat', title: '我的微信支付', emptyLabel: '暂无已核验账户' },
-  props.simulated
-    ? { method: 'bank', title: '我的国内银行卡', emptyLabel: '暂无已核验账户' }
-    : { method: 'bank', title: '常用收款人', emptyLabel: '暂无常用收款人' },
-]);
+// 正式模式下微信到账不再使用预先核验的账户（每次填写收款人），只展示常用银联收款人。
+const groups = ref<AccountGroup[]>(props.simulated
+  ? [
+      { method: 'wechat', title: '我的微信支付', emptyLabel: '暂无模拟本人账户' },
+      { method: 'bank', title: '我的国内银行卡', emptyLabel: '暂无模拟本人账户' },
+    ]
+  : [{ method: 'bank', title: '常用收款人', emptyLabel: '暂无常用收款人，银联卡建单成功后会自动保存' }]);
 const loading = ref(false);
 let active = true;
 
@@ -117,6 +136,15 @@ async function load(page?: number) {
   });
 }
 
+function canPick(group: AccountGroup): boolean {
+  return Boolean(props.selectable) && group.method === props.preferredMethod;
+}
+
+function pick(group: AccountGroup, reference: string) {
+  if (!canPick(group) || loading.value) return;
+  emit('select', reference, group.method === 'bank' && !props.simulated ? group.page : undefined);
+}
+
 defineExpose({ back: () => recipients.value?.back() ?? false });
 onMounted(load);
 onUnmounted(() => { active = false; });
@@ -158,4 +186,7 @@ onUnmounted(() => { active = false; });
 .payout-icon image { width: 44rpx; height: 44rpx; }
 .payout-account-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .payout-unavailable { opacity: .65; }
+.payout-item.is-selectable { border: 2rpx solid transparent; }
+.payout-item.is-selected { border-color: var(--remit-accent); background: #f6f4ff; }
+.payout-wechat-note { margin-top: 28rpx; }
 </style>

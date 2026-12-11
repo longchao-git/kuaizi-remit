@@ -49,7 +49,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     404 => '资源不存在',
                     405 => '请求方法不支持',
                     429 => '请求过于频繁',
-                    default => $status >= 500 ? '系统异常' : '请求失败',
+                    default => $status >= 500 ? '服务暂时繁忙，请稍后重试' : '请求失败',
                 }, $status);
 
             $json = ResponseResult::json($result, $status);

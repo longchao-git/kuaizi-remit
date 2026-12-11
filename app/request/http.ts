@@ -56,6 +56,18 @@ export async function rejectUnauthorized(message = '登录状态已过期'): Pro
   throw error;
 }
 
+// 服务端兜底文案（如“系统异常”）对用户没有帮助，统一换成可操作的提示；业务给出的具体原因原样保留。
+const GENERIC_MESSAGES = new Set(['系统异常', '请求失败', '资源不存在', '请求方法不支持', 'Server Error', 'Internal Server Error']);
+
+export function friendlyMessage(statusCode: number, message?: string): string {
+  const text = typeof message === 'string' ? message.trim() : '';
+  if (statusCode === 429 || text === '请求过于频繁') return '操作太频繁，请稍后再试';
+  if (text && !GENERIC_MESSAGES.has(text)) return text;
+  if (statusCode >= 500) return '服务暂时繁忙，请稍后重试；多次失败请联系客服';
+  if (statusCode === 404) return '内容不存在或已失效，请刷新后重试';
+  return '操作没有成功，请稍后重试';
+}
+
 function resolveResponse<T>(response: { data: ApiResponse<T>; statusCode?: number }, handleUnauthorized: boolean): Promise<T> {
   const { data, statusCode = 200 } = response;
   const responseCode = data ? Number(data.code) : NaN;
@@ -71,14 +83,14 @@ function resolveResponse<T>(response: { data: ApiResponse<T>; statusCode?: numbe
   }
 
   if (statusCode < 200 || statusCode >= 300) {
-    return Promise.reject(new Error((data && (data.message || data.msg)) || `请求失败（${statusCode}）`));
+    return Promise.reject(new Error(friendlyMessage(statusCode, data && (data.message || data.msg))));
   }
 
   if (responseCode === 0) {
     return Promise.resolve(((data && data.data !== undefined && data.data !== null ? data.data : data.body) as T));
   }
 
-  return Promise.reject(new Error((data && (data.message || data.msg)) || '请求失败，请稍后重试'));
+  return Promise.reject(new Error(friendlyMessage(Number.isFinite(responseCode) ? responseCode : 400, data && (data.message || data.msg))));
 }
 
 function http<T = unknown>(options: HttpOptions): Promise<T> {

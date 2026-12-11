@@ -130,7 +130,10 @@
       </view>
     </view>
     <RemitPayoutAccounts v-else-if="payoutAccountsOpen" ref="payoutAccountsView" :page-visible="props.pageVisible"
-      :simulated="member?.simulation_mode" :preferred-method="payoutMethod" @expired="expire" />
+      :simulated="member?.simulation_mode" :preferred-method="payoutSelection?.quote.payout_method ?? payoutMethod"
+      :selectable="Boolean(payoutSelection)"
+      :selected-reference="payoutSelection?.bank ? payoutSelection.bank.selected : payoutSelection?.selected"
+      @expired="expire" @select="pickManagedRecipient" />
     <view v-else-if="payoutSelection" class="payout-selection payout-account-picker session-content">
       <view class="payout-selection-content">
         <text class="payout-selection-note">{{ payoutSelection.bank && wechatPayoutSelection ? '收款人需先在微信「微汇款」小程序开通收款；未开通时会一直显示下发中，超过 2 天未开通将原路退款。' : payoutSelection.bank ? '建单成功后自动保存收款资料，每笔建单时都会核验。' : member?.simulation_mode ? '测试模式 · 不会扣款' : '仅支持实名认证用户本人的到账账户，付款前将核验账户信息。' }}</text>
@@ -1389,6 +1392,21 @@ function selectBankRelationship(relationship: BankPayoutSelection['relationship'
   if (!bank || busy.value) return;
   bank.relationship = relationship;
   error.value = '';
+}
+
+/** 在“管理收款人”里点一下收款人：选中、关闭管理页，并回到选择页回填。 */
+function pickManagedRecipient(reference: string, page?: number) {
+  const selection = payoutSelection.value;
+  if (!selection || busy.value) return;
+  if (selection.bank) {
+    selection.bank.selected = reference;
+    if (page) selection.bank.cards = { ...selection.bank.cards, page };
+  } else {
+    selection.selected = reference;
+  }
+  error.value = '';
+  payoutAccountsOpen.value = false;
+  void confirmOrder(selection.quote);
 }
 
 function selectSavedBankCard(reference: string) {

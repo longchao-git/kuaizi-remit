@@ -202,7 +202,7 @@
             <view v-for="n in 6" :key="n" class="digit" :class="{ current: n === Math.min(code.length + 1, 6) }">{{
               code[n - 1]
             }}</view>
-            <input v-model="code" type="number" maxlength="6" aria-label="短信验证码" @blur="syncCodeOnBlur" />
+            <input v-model="code" type="number" maxlength="6" cursor-color="transparent" aria-label="短信验证码" @blur="syncCodeOnBlur" />
           </view>
           <button
             role="button"
