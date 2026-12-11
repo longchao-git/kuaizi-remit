@@ -420,38 +420,7 @@
           <view v-if="quote.payment_notice" class="promotion payment-notice">{{ quote.payment_notice }}</view>
         </view>
 
-        <view class="card home-quote-options">
-          <button class="line home-quote-option" hover-class="none" :disabled="busy" @tap="openPaymentEditor">
-            <text class="quote-label">付款方式</text>
-            <text>{{ paymentOptions.find(method => method.value === paymentMethod)?.label }}</text>
-            <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
-          </button>
-          <button class="line home-quote-option" hover-class="none" :disabled="busy" @tap="openDeclaration()">
-            <text class="quote-label">汇款用途与资金来源</text>
-            <text>{{ declarationError(declaration) ? '待填写' : '已填写' }}</text>
-            <image class="chevron" src="/static/remit/chevron.svg" mode="aspectFit" />
-          </button>
-        </view>
-
-        <view v-if="quote" class="quote-breakdown">
-          <view v-if="quote.record_no" class="line quote-reference">
-            <text>{{ quote.can_submit ? '报价编号' : '试算编号' }}</text>
-            <button class="inline-action accent" @tap="copyQuoteReference(quote.record_no)">复制编号</button>
-          </view>
-          <text v-if="quote.record_no" class="description quote-reference-value">{{ quote.record_no }}</text>
-          <text v-if="quote.can_submit && quote.expires_at" class="description">
-            {{ quoteExpired ? '报价已过期' : '报价有效至 ' + formatRemitTimestamp(quote.expires_at * 1000, 'time') }}
-          </text>
-        </view>
         <text v-if="quote?.mode === 'local_estimate'" class="description">试算报价不锁定汇率。</text>
-        <view class="line session-quote-links">
-          <button v-if="!quote" class="inline-action accent" hover-class="none" :disabled="busy" @tap="couponsOpen = true">
-            {{ selectedCoupon ? `优惠券 · ${selectedCoupon.title}` : '我的优惠券' }}
-          </button>
-          <button class="inline-action accent" hover-class="none" :disabled="busy" @tap="inboxOpen = true">
-            消息通知<text v-if="inboxCount" class="pill">{{ inboxCount }} 条未读</text>
-          </button>
-        </view>
       </view>
     </view>
 
@@ -1537,10 +1506,6 @@ function submitOrder(fundingCard?: FundingCard) {
       // #endif
     }
   });
-}
-
-function copyQuoteReference(reference: string) {
-  uni.setClipboardData({ data: reference });
 }
 
 onMounted(() => {
