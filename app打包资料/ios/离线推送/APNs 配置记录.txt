@@ -1,0 +1,18 @@
+筷子闪汇 iOS APNs 配置记录
+记录日期：2026-12-07
+
+Apple Developer 团队：FLOWCOMMERCE SL
+Team ID：QTL5XKHN37
+Key Name：Kuaizi Remit APNs Production
+Key ID：LQU3ZQ2D2H
+服务：Apple Push Notifications service (APNs)
+环境：Production
+密钥限制：Topic Specific
+Bundle ID / Topic：com.kuaizi.remit
+
+DCloud App ID：__UNI__7930E77
+uniCloud 服务空间：body123
+UniPush iOS 配置项：Team ID、Key ID、Bundle ID 和 APNs .p8 文件。
+
+已核对同目录的 AuthKey_LQU3ZQ2D2H.p8 可读取为有效私钥。本文只记录配置元数据。
+UniPush 上传和锁屏推送尚未验证。

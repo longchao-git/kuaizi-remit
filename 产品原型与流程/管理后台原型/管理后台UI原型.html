@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>筷子闪汇｜管理后台 UI 原型</title>
+<style>
+:root{--navy:#142b43;--navy2:#203c59;--teal:#15867d;--teal2:#e7f5f2;--ink:#1b2a3a;--muted:#7c8998;--line:#e5eaf0;--bg:#f3f6f9;--white:#fff;--green:#17845f;--green-bg:#e8f6ef;--amber:#b97912;--amber-bg:#fff5df;--red:#c24747;--red-bg:#fff0ee;--blue:#4775bd;--blue-bg:#edf3ff;--shadow:0 7px 24px rgba(19,43,67,.045)}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:13px}
+a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit}.app{min-height:100vh}.sidebar{position:fixed;inset:0 auto 0 0;width:232px;background:linear-gradient(180deg,#132b43 0%,#10263c 100%);color:#d6e2ed;padding:20px 12px;overflow:auto;z-index:5}.brand{display:flex;align-items:center;gap:11px;padding:2px 11px 22px;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:17px}.brand-mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(145deg,#58d0bb,#13877e);color:#fff;display:grid;place-items:center;font-weight:800;letter-spacing:-1px;box-shadow:0 4px 15px rgba(21,134,125,.35)}.brand-name{font-size:15px;font-weight:700;color:#fff;letter-spacing:.2px}.brand-sub{font-size:9px;color:#91a7bb;letter-spacing:1.3px;margin-top:3px}.nav-group{margin:14px 0 7px}.nav-label{padding:0 13px 6px;color:#7891a7;font-size:10px;letter-spacing:.5px}.nav-link{height:34px;border-radius:7px;display:flex;align-items:center;gap:10px;padding:0 12px;margin:2px 0;color:#b7c8d8;font-size:12px;transition:.15s}.nav-link:hover{background:rgba(255,255,255,.06);color:#fff}.nav-link.active{background:rgba(36,177,157,.17);color:#8de0d1;box-shadow:inset 2px 0 #48c9b5}.nav-ico{width:18px;height:18px;border-radius:5px;background:rgba(255,255,255,.1);display:grid;place-items:center;color:#9ab3c8;font-size:9px;font-weight:700}.nav-link.active .nav-ico{background:#1a7770;color:#d9fff7}.sidebar-foot{margin:23px 8px 0;padding:12px;border-radius:9px;background:rgba(255,255,255,.055);font-size:10px;color:#9eb1c2;line-height:1.55}.sidebar-foot strong{display:block;color:#e4edf4;font-size:11px;margin-bottom:3px}
+.main{margin-left:232px;min-height:100vh}.topbar{height:66px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 30px;gap:20px;position:sticky;top:0;z-index:4}.crumb{font-size:12px;color:#8492a1}.crumb b{color:#34495e;font-weight:600}.top-search{height:34px;border:1px solid #e8edf2;border-radius:8px;background:#f8fafc;padding:0 11px;display:flex;gap:8px;align-items:center;color:#94a0ad;min-width:260px;margin-left:auto}.top-search input{outline:0;border:0;background:transparent;width:100%;font-size:11px;color:var(--ink)}.search-mark{display:inline-block;width:10px;height:10px;border:1.5px solid currentColor;border-radius:50%;position:relative;flex:none;color:#92a0ac;margin:0 3px 0 1px}.search-mark:after{content:'';position:absolute;width:5px;height:1.5px;background:currentColor;right:-4px;bottom:-2px;transform:rotate(45deg)}.top-action{width:30px;height:30px;border-radius:8px;background:#f3f6f9;display:grid;place-items:center;color:#708092;position:relative}.top-action .dot{width:5px;height:5px;border-radius:50%;background:#e35e5e;position:absolute;right:6px;top:6px}.user-menu{display:flex;align-items:center;gap:9px;padding-left:4px}.user-avatar{width:31px;height:31px;border-radius:50%;display:grid;place-items:center;background:#e7f2f0;color:#187e75;font-size:11px;font-weight:700}.user-name{font-size:11px;font-weight:600;color:#354a5d}.user-role{font-size:9px;color:#94a0ad;margin-top:2px}
+.content{padding:25px 30px 44px;max-width:1600px;margin:auto}.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin:0 0 19px}.page-head h1{font-size:21px;line-height:1.25;margin:0 0 6px;color:#1a3148;font-weight:700;letter-spacing:-.3px}.page-head p{margin:0;color:#8895a3;font-size:11px}.page-actions{display:flex;align-items:center;gap:8px}.eyebrow{font-size:9px;letter-spacing:.8px;color:#1b9589;background:#e7f5f2;border-radius:20px;padding:5px 8px;margin-left:9px;vertical-align:3px;font-weight:700}
+.btn{height:32px;border:1px solid #dfe6ec;background:#fff;color:#536577;padding:0 12px;border-radius:7px;font-size:11px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;box-shadow:0 1px 1px rgba(0,0,0,.015)}.btn:hover{border-color:#b9c9d2}.btn.primary{background:var(--teal);border-color:var(--teal);color:#fff;box-shadow:0 3px 8px rgba(21,134,125,.15)}.btn.soft{background:var(--teal2);border-color:#d7eeea;color:#13786f}.btn.danger{background:#fff;border-color:#f0d3d0;color:#c24747}.btn.small{height:26px;padding:0 9px;font-size:10px}
+.card{background:#fff;border:1px solid #e9edf2;border-radius:11px;box-shadow:var(--shadow);padding:17px 18px}.card-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.card-title h2{font-size:13px;margin:0;color:#293f54;font-weight:650}.card-title p{font-size:10px;color:#98a3af;margin:4px 0 0}.card-title .right{font-size:10px;color:#8190a0}.grid{display:grid;gap:14px}.grid.two{grid-template-columns:1.35fr 1fr}.grid.equal{grid-template-columns:1fr 1fr}.grid.three{grid-template-columns:repeat(3,1fr)}.grid.four{grid-template-columns:repeat(4,1fr)}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:14px}.stat{background:#fff;border:1px solid #e9edf2;border-radius:10px;box-shadow:var(--shadow);padding:13px 15px;min-height:86px}.stat-label{font-size:10px;color:#8190a0;display:flex;justify-content:space-between;align-items:center}.stat-icon{width:23px;height:23px;border-radius:7px;display:grid;place-items:center;background:#eaf5f3;color:#18877c;font-size:10px;font-weight:700}.stat-value{font-size:22px;color:#20374d;font-weight:700;margin-top:8px;letter-spacing:-.4px}.stat-foot{font-size:9px;color:#93a0ac;margin-top:2px}.up{color:#16835e}.down{color:#c24747}
+.table-wrap{overflow:hidden;border:1px solid #edf0f3;border-radius:8px}.data-table{border-collapse:collapse;width:100%;font-size:10.5px;white-space:nowrap}.data-table th{background:#f7f9fb;color:#7b8997;text-align:left;font-weight:550;font-size:9.5px;height:35px;padding:0 11px;border-bottom:1px solid #edf0f3}.data-table td{height:42px;padding:0 11px;border-bottom:1px solid #f0f2f4;color:#425467}.data-table tr:last-child td{border-bottom:0}.data-table tr:hover td{background:#fbfcfd}.link{color:#247e8e;font-weight:550}.muted{color:#96a2ae}.strong{font-weight:650;color:#283d51}.num{font-variant-numeric:tabular-nums}.pill{display:inline-flex;align-items:center;gap:4px;border-radius:20px;padding:4px 7px;font-size:9px;line-height:1;white-space:nowrap;font-weight:550}.pill:before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}.pill.green{background:var(--green-bg);color:var(--green)}.pill.amber{background:var(--amber-bg);color:var(--amber)}.pill.red{background:var(--red-bg);color:var(--red)}.pill.blue{background:var(--blue-bg);color:var(--blue)}.pill.gray{background:#f0f3f6;color:#788796}
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:13px}.search-field{height:31px;min-width:190px;border:1px solid #e4e9ee;border-radius:7px;background:white;padding:0 10px;color:#8e9aa7;display:flex;align-items:center;gap:7px;font-size:10px}.select-field{height:31px;border:1px solid #e4e9ee;border-radius:7px;background:white;color:#657586;padding:0 26px 0 10px;font-size:10px}.spacer{flex:1}.pagination{height:40px;display:flex;align-items:center;justify-content:space-between;color:#91a0ac;font-size:9px;padding:0 4px}.pages{display:flex;gap:4px}.page-no{width:23px;height:22px;display:grid;place-items:center;border-radius:5px}.page-no.active{background:#e7f5f2;color:#16867c;font-weight:700}
+.field-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 14px}.field-grid.three{grid-template-columns:repeat(3,1fr)}.field label{display:block;font-size:10px;color:#7c8b99;margin-bottom:6px}.input{height:34px;border:1px solid #e4e9ee;border-radius:7px;background:#fff;padding:0 10px;display:flex;align-items:center;color:#344a60;font-size:11px}.input.placeholder{color:#a2acb6}.input .trail{margin-left:auto;color:#9ca8b2}.hint{font-size:9px;color:#97a2ad;margin-top:5px}.switch{height:19px;width:34px;border-radius:11px;background:#cbd4dc;display:inline-flex;align-items:center;padding:2px}.switch:after{content:"";width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0002}.switch.on{justify-content:flex-end;background:#26a092}
+.segment{height:30px;padding:3px;background:#f3f6f8;border-radius:7px;display:inline-flex;gap:2px}.segment span{padding:5px 11px;border-radius:5px;color:#7c8b99;font-size:10px}.segment .active{background:#fff;color:#267e76;box-shadow:0 1px 3px #183d501a;font-weight:600}.notice{border:1px solid #dbeeea;background:#f2fbf9;color:#35766f;border-radius:8px;padding:10px 12px;font-size:10px;line-height:1.55}.notice.warn{border-color:#f4e4bf;background:#fffaf0;color:#946619}.notice.blue{border-color:#dce7f8;background:#f5f8ff;color:#526f9c}
+.metric-line{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eff2f4;font-size:10px;color:#7e8c99}.metric-line:last-child{border-bottom:0}.metric-line b{font-size:11px;color:#34495e;font-weight:650}.mini-chart{height:148px;display:flex;align-items:flex-end;gap:14px;padding:14px 6px 0;position:relative;background:repeating-linear-gradient(to bottom,transparent 0,transparent 35px,#edf1f4 36px)}.bar-col{height:100%;flex:1;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;gap:7px;color:#94a0aa;font-size:9px}.bar-stack{height:calc(100% - 18px);width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px}.bar{width:15px;border-radius:4px 4px 0 0;background:#65c4b5}.bar.alt{background:#cedbe8}.bar.deep{background:#287e77}
+.timeline{position:relative;padding-left:19px}.timeline:before{content:"";position:absolute;left:5px;top:6px;bottom:8px;width:1px;background:#dfe8ed}.timeline-item{position:relative;padding:0 0 16px 8px}.timeline-item:before{content:"";position:absolute;left:-18px;top:3px;width:9px;height:9px;background:#26a092;border:2px solid #e4f4f1;border-radius:50%}.timeline-item.pending:before{background:#fff;border-color:#c9d4dc}.timeline-title{font-size:10px;color:#34495e;font-weight:600}.timeline-time{font-size:9px;color:#9aa6b1;margin-top:4px}.divider{height:1px;background:#edf0f3;margin:13px 0}.user-card{display:flex;align-items:center;gap:13px}.big-avatar{width:46px;height:46px;border-radius:15px;background:#e3f2ef;color:#207f77;display:grid;place-items:center;font-size:16px;font-weight:700}.user-title{font-size:13px;font-weight:650;color:#273e52}.user-meta{font-size:10px;color:#8997a4;margin-top:4px}.kv{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #f0f2f4;font-size:10px}.kv:last-child{border:0}.kv span{color:#84929e}.kv b{color:#344b60;font-weight:550;text-align:right}.tabs{display:flex;gap:20px;border-bottom:1px solid #edf0f3;margin:0 0 14px}.tab{padding:0 0 10px;color:#8b98a5;font-size:10px}.tab.active{color:#18867c;font-weight:650;border-bottom:2px solid #1b978a}
+.doc-preview{height:218px;border:1px dashed #cbd6dd;background:linear-gradient(145deg,#f7fafb,#edf2f3);border-radius:9px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}.doc-sheet{width:140px;height:178px;background:#fff;border:1px solid #d9e0e5;box-shadow:0 4px 12px #1c3f5315;border-radius:4px;padding:12px;transform:rotate(-2deg)}.doc-line{height:5px;background:#e9eef1;border-radius:3px;margin:8px 0}.doc-photo{width:40px;height:48px;background:#dcebe8;border-radius:3px;margin:9px 0}.doc-label{position:absolute;left:10px;top:10px;color:#8c9aa5;font-size:9px}.doc-ok{position:absolute;right:12px;bottom:12px;background:#e8f6ef;color:#17845f;border-radius:15px;padding:5px 8px;font-size:9px}
+.chart-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.legend{display:flex;gap:13px;color:#8997a4;font-size:9px}.legend i{display:inline-block;width:7px;height:7px;border-radius:2px;background:#65c4b5;margin-right:5px}.legend i.alt{background:#cedbe8}
+.login-wrap{min-height:100vh;display:grid;grid-template-columns:1fr 1fr;background:#fff}.login-art{background:radial-gradient(circle at 70% 24%,#3ea99d 0,#256b70 24%,#1a4059 58%,#142b43 100%);display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;padding:60px;color:#fff}.login-art:before,.login-art:after{content:"";position:absolute;border:1px solid #ffffff18;border-radius:50%;width:520px;height:520px;left:-150px;bottom:-250px}.login-art:after{width:680px;height:680px;left:auto;right:-280px;bottom:-280px}.login-copy{max-width:460px;position:relative;z-index:1}.login-kicker{font-size:10px;letter-spacing:2px;color:#8ddbd0;margin-bottom:20px}.login-copy h1{font-size:34px;line-height:1.25;margin:0 0 15px}.login-copy p{font-size:13px;line-height:1.8;color:#c4d9e3;margin:0}.login-stats{display:flex;gap:28px;margin-top:42px}.login-stats b{font-size:18px;display:block}.login-stats span{font-size:10px;color:#a7c0cc;margin-top:3px;display:block}.login-panel{display:flex;align-items:center;justify-content:center;padding:50px}.login-box{width:390px}.login-logo{display:flex;align-items:center;gap:11px;margin-bottom:36px}.login-box h2{font-size:24px;margin:0 0 8px;color:#20384e}.login-box .sub{color:#8997a4;font-size:11px;margin-bottom:27px}.login-box .field{margin-bottom:15px}.login-box .input{height:43px}.login-box .btn{width:100%;height:43px;margin-top:9px;font-size:12px}.login-foot{color:#9aa6b0;font-size:9px;text-align:center;margin-top:25px}
+.small-note{font-size:9px;color:#9aa5af}.text-red{color:#bd5151}.text-teal{color:#1a8379}.right{text-align:right}.nowrap{white-space:nowrap}.line-chart{height:135px;width:100%;background:linear-gradient(to bottom,transparent 24%,#edf1f4 25%,transparent 26%,transparent 49%,#edf1f4 50%,transparent 51%,transparent 74%,#edf1f4 75%,transparent 76%);position:relative}.line-chart svg{width:100%;height:100%}.screen-tag{font-size:9px;color:#97a4af;margin-top:15px}
+@media(max-width:1100px){.sidebar{width:200px}.main{margin-left:200px}.content{padding-left:20px;padding-right:20px}.stats{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body><div id="root"></div>
+<script>
+const pageDefs={
+ dashboard:{group:"工作台",menu:"经营仪表盘",title:"经营仪表盘",sub:"实时查看订单、到账表现与运营异常。ETA：微信约 1 分钟，其他收款方式 5–15 分钟。",badge:"P0"},
+ users:{group:"客户与审核",menu:"用户中心",title:"用户中心",sub:"查看用户资料、KYC 状态、首单情况与风险标签。",badge:"P0"},
+ "user-detail":{group:"客户与审核",menu:"用户详情",title:"用户详情",sub:"用户 ID U-204913 · 注册于 2026-10-19 · 最近登录 11:42",badge:"P0"},
+ "user-risk":{group:"客户与审核",menu:"风控操作",title:"用户风控操作",sub:"高风险操作需填写原因并写入审计日志。",badge:"高危"},
+ kyc:{group:"客户与审核",menu:"KYC 开户审核",title:"KYC 开户审核",sub:"按提交时间、国家和审核状态分配任务。",badge:"P0"},
+ "kyc-detail":{group:"客户与审核",menu:"KYC 详情",title:"KYC 详情与审批",sub:"任务 KYC-88214 · 用户 U-204913 · 西班牙居民证件",badge:"强权限"},
+ recipients:{group:"客户与审核",menu:"收款人管理",title:"收款人管理",sub:"收款人按“个人 + 收款方式”分条维护。",badge:"P0"},
+ "recipient-detail":{group:"客户与审核",menu:"收款人详情",title:"收款人详情",sub:"收款人 R-109244 · 用户 U-204913 · 最近使用 2026-11-10 10:52",badge:"P0"},
+ orders:{group:"交易管理",menu:"订单中心",title:"订单中心",sub:"按支付方式、收款方式、优惠券和 ETA 追踪汇款。",badge:"P0"},
+ "order-detail":{group:"交易管理",menu:"订单详情",title:"订单详情",sub:"订单 RM-20261110-00821 · 创建于 2026-11-10 10:53",badge:"P0"},
+ "reason-codes":{group:"规则配置",menu:"原因码字典",title:"ETA 与原因码",sub:"维护前台和客服共用的状态文案、原因码与处理建议。",badge:"P0"},
+ "eta-rules":{group:"规则配置",menu:"ETA 规则",title:"ETA 规则配置",sub:"到账时间按收款方式统一配置，不区分周内和周末。",badge:"P0"},
+ "spread-rules":{group:"规则配置",menu:"定价与点差",title:"定价与点差策略",sub:"配置汇率策略、用户分层规则与适用范围。",badge:"P0"},
+ "quote-audit":{group:"规则配置",menu:"报价命中记录",title:"报价与规则命中记录",sub:"查询每次报价所用汇率、点差和策略版本。",badge:"审计"},
+ "profit-simulator":{group:"规则配置",menu:"毛利预估器",title:"毛利预估器",sub:"按金额、收款方式和策略快速估算单笔毛利。",badge:"运营"},
+ fees:{group:"规则配置",menu:"手续费规则",title:"手续费与优惠规则",sub:"基础手续费 €5.99；首单全免，单次优惠券按后台设置比例减免。",badge:"P0"},
+ "coupon-templates":{group:"营销运营",menu:"优惠券模板",title:"优惠券模板",sub:"支持百分比手续费减免、渠道限制和有效期配置。第一版不包含邀请裂变。",badge:"P0",actions:'<a href="?screen=coupon-template-edit" class="btn primary">+ 新建模板</a>'},
+ "coupon-template-edit":{group:"营销运营",menu:"编辑优惠券模板",title:"编辑优惠券模板",sub:"配置单次优惠券的减免比例、适用日期、收款方式与有效期。",badge:"P0",nav:"coupon-templates"},
+ "coupon-operations":{group:"营销运营",menu:"发券与核销",title:"发券、撤销与核销",sub:"查询发券记录、撤销未使用券并跟踪核销情况。",badge:"P0"},
+ "push-schedules":{group:"营销运营",menu:"Push 汇款提醒",title:"Push 与固定汇款提醒",sub:"维护用户提醒计划、发送记录与失败原因。",badge:"P0"},
+ support:{group:"客服与财务",menu:"客服工作台",title:"客服工作台",sub:"集中处理未读会话、订单异常与 ETA 咨询。",badge:"P0"},
+ "support-detail":{group:"客服与财务",menu:"会话详情",title:"会话详情",sub:"会话 CS-310842 · 关联订单 RM-20261110-00821",badge:"客服"},
+ finance:{group:"客服与财务",menu:"对账与结算",title:"对账与结算",sub:"导入上游结算文件，核对订单成本、退款与差异。",badge:"P1"},
+ "ops-config":{group:"系统管理",menu:"内容与运营配置",title:"内容与运营配置",sub:"维护目标市场、展示文案、券模板与运营开关。",badge:"P1"},
+ roles:{group:"系统管理",menu:"角色与权限",title:"角色与权限",sub:"基于 RBAC 管理后台角色、页面权限和高危操作范围。",badge:"系统"},
+ audit:{group:"系统管理",menu:"操作审计",title:"操作审计",sub:"所有配置和风险操作留存修改前后值、操作者与原因。",badge:"审计"}
+};
+const navGroups=[
+ {name:"工作台",items:["dashboard"]},
+ {name:"客户与审核",items:["users","user-detail","user-risk","kyc","kyc-detail","recipients","recipient-detail"]},
+ {name:"交易管理",items:["orders","order-detail"]},
+ {name:"规则配置",items:["reason-codes","eta-rules","spread-rules","quote-audit","profit-simulator","fees"]},
+ {name:"营销运营",items:["coupon-templates","coupon-operations","push-schedules"]},
+ {name:"客服与财务",items:["support","support-detail","finance"]},
+ {name:"系统管理",items:["ops-config","roles","audit"]}
+];
+function esc(v){return String(v).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function pill(text,tone){return '<span class="pill '+(tone||"gray")+'">'+text+'</span>'}
+function button(text,tone){return '<button class="btn '+(tone||"")+'">'+text+'</button>'}
+function box(title,body,extra,sub){return '<section class="card"><div class="card-title"><div><h2>'+title+'</h2>'+(sub?'<p>'+sub+'</p>':'')+'</div><div class="right">'+(extra||"")+'</div></div>'+body+'</section>'}
+function statCards(items){return '<div class="stats">'+items.map(function(x){return '<div class="stat"><div class="stat-label">'+x[0]+'<span class="stat-icon">'+x[1]+'</span></div><div class="stat-value">'+x[2]+'</div><div class="stat-foot">'+x[3]+'</div></div>'}).join("")+'</div>'}
+function table(headers,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+headers.map(function(h){return '<th>'+h+'</th>'}).join("")+'</tr></thead><tbody>'+rows.map(function(row){return '<tr>'+row.map(function(cell){return '<td>'+cell+'</td>'}).join("")+'</tr>'}).join("")+'</tbody></table></div>'}
+function pager(label){return '<div class="pagination"><span>'+label+'</span><div class="pages"><span class="page-no">‹</span><span class="page-no active">1</span><span class="page-no">2</span><span class="page-no">3</span><span class="page-no">›</span></div></div>'}
+function toolbar(items){return '<div class="toolbar">'+items.join("")+'<span class="spacer"></span><button class="btn">导出</button></div>'}
+function searchField(text){return '<div class="search-field"><i class="search-mark"></i>'+text+'</div>'}
+function selectField(text){return '<div class="select-field">'+text+'　v</div>'}
+function field(label,value,hint,trail){return '<div class="field"><label>'+label+'</label><div class="input">'+value+(trail?'<span class="trail">'+trail+'</span>':'')+'</div>'+(hint?'<div class="hint">'+hint+'</div>':'')+'</div>'}
+function fieldGrid(items,cols){return '<div class="field-grid '+(cols===3?"three":"")+'">'+items.map(function(x){return field(x[0],x[1],x[2],x[3])}).join("")+'</div>'}
+function switchRow(label,detail,on){return '<div class="metric-line"><div><b>'+label+'</b>'+(detail?'<div class="hint">'+detail+'</div>':'')+'</div><span class="switch '+(on?"on":"")+'"></span></div>'}
+function pageHeader(def){return '<div class="page-head"><div><h1>'+def.title+' <span class="eyebrow">'+def.badge+'</span></h1><p>'+def.sub+'</p></div><div class="page-actions">'+(def.actions||"")+'</div></div>'}
+function tabs(items,active){return '<div class="tabs">'+items.map(function(x){return '<span class="tab '+(x===active?"active":"")+'">'+x+'</span>'}).join("")+'</div>'}
+function chartBars(){const vals=[[52,41],[67,53],[58,49],[79,61],[72,55],[91,68],[83,62]];const days=["周一","周二","周三","周四","周五","周六","周日"];return '<div class="mini-chart">'+vals.map(function(v,i){return '<div class="bar-col"><div class="bar-stack"><span class="bar" style="height:'+v[0]+'%"></span><span class="bar alt" style="height:'+v[1]+'%"></span></div>'+days[i]+'</div>'}).join("")+'</div>'}
+function lineSVG(){return '<div class="line-chart"><svg viewBox="0 0 600 145" preserveAspectRatio="none"><polyline points="0,108 80,96 155,101 230,67 300,79 380,48 455,59 525,27 600,35" fill="none" stroke="#1b9a8c" stroke-width="3"/><polyline points="0,123 80,115 155,118 230,105 300,108 380,93 455,98 525,86 600,90" fill="none" stroke="#b7c9d5" stroke-width="2" stroke-dasharray="5 5"/><circle cx="525" cy="27" r="4" fill="#1b9a8c"/></svg></div>'}
+function contentFor(id){
+if(id==="dashboard"){
+return statCards([["今日下单","单","326","+8.4% 较昨日"],["支付成功","付","302","成功率 92.6%"],["汇出成功","汇","287","完成率 95.0%"],["GMV（EUR）","€","48,255","日目标完成 76%"],["出金（CNY）","¥","367,480","微信收款占比 68%"]])+
+'<div class="grid two" style="margin-bottom:14px">'+box("订单与出金趋势",'<div class="chart-head"><div class="legend"><span><i></i>汇出成功</span><span><i class="alt"></i>下单量</span></div><div class="segment"><span class="active">7 天</span><span>30 天</span></div></div>'+chartBars(),"今日","近 7 天每日订单表现")+
+box("风险与异常",'<div class="metric-line"><span>ETA 超时订单</span><b class="text-red">3 <small>笔</small></b></div><div class="metric-line"><span>微信 ETA 阈值</span><b>超过 1 分钟</b></div><div class="metric-line"><span>其他收款方式阈值</span><b>超过 15 分钟</b></div><div class="metric-line"><span>待审核 KYC</span><b>12 笔</b></div><div class="metric-line"><span>未读会话 / 未处理工单</span><b>6 / 4</b></div>','查看异常')+'</div>'+
+box("最近订单",table(["订单号","用户","支付方式","收款方式","金额","状态","预计到账"],[
+["<span class=link>RM-00821</span>","U-204913 · +34 6••• 218","银行 App 转账","微信","€500.00",pill("汇出成功","green"),"约 1 分钟"],
+["<span class=link>RM-00820</span>","U-205117 · +34 6••• 862","电子银行","银联卡","€1,200.00",pill("处理中","amber"),"5–15 分钟"],
+["<span class=link>RM-00819</span>","U-204811 · +34 6••• 095","Apple Pay","微信","€350.00",pill("已支付","blue"),"约 1 分钟"],
+["<span class=link>RM-00818</span>","U-204922 · +34 6••• 731","卡闪付","银联卡","€800.00",pill("需处理","red"),"5–15 分钟"]
+]),"全部订单")+pager("显示 1–4 条，共 326 条")
+}
+if(id==="users"){
+return '<div class="toolbar">'+searchField("搜索用户 ID / 手机号")+' '+selectField("KYC 状态：全部")+' '+selectField("风控状态：全部")+' '+selectField("注册时间：近 30 天")+'<span class="spacer"></span>'+button("+ 添加备注","soft")+'</div>'+
+box("用户列表",table(["用户","注册时间","KYC 状态","首单状态","累计订单","复购次数","风控状态","操作"],[
+["<span class=link>U-204913</span><div class=muted>+34 6••• 218</div>","2026-10-19 09:21",pill("已通过","green"),pill("已完成","green"),"8","3 次",pill("正常","green"),"<span class=link>查看详情</span>"],
+["<span class=link>U-205117</span><div class=muted>+34 6••• 862</div>","2026-11-08 15:40",pill("待审核","amber"),pill("未下单","gray"),"0","0 次",pill("正常","green"),"<span class=link>查看详情</span>"],
+["<span class=link>U-204811</span><div class=muted>+34 6••• 095</div>","2026-10-16 18:12",pill("已通过","green"),pill("已完成","green"),"12","6 次",pill("正常","green"),"<span class=link>查看详情</span>"],
+["<span class=link>U-203605</span><div class=muted>+34 6••• 471</div>","2026-09-02 11:05",pill("需补件","amber"),pill("未下单","gray"),"0","0 次",pill("受限","red"),"<span class=link>查看详情</span>"],
+["<span class=link>U-203488</span><div class=muted>+34 6••• 322</div>","2026-08-28 08:44",pill("已通过","green"),pill("已完成","green"),"4","1 次",pill("正常","green"),"<span class=link>查看详情</span>"]
+]),"326 名用户")+
+'<div class="notice" style="margin-top:13px">汇率敏感度标签由系统计算；手机号默认脱敏展示。受限、冻结和黑名单操作仅对 Risk / Admin 角色开放。</div>'+pager("共 326 条")
+}
+if(id==="user-detail"){
+return '<div class="grid two" style="margin-bottom:14px">'+box("用户概览",'<div class="user-card"><div class="big-avatar">L</div><div><div class="user-title">Laura Martín <span style="margin-left:7px">'+pill("正常","green")+'</span></div><div class="user-meta">U-204913 · +34 6••• 218 · 西班牙 · Español</div></div><span class="spacer"></span>'+button("风控操作","danger")+'</div><div class="divider"></div><div class="grid three"><div class="kv"><span>注册时间</span><b>2026-10-19 09:21</b></div><div class="kv"><span>KYC 状态</span><b>'+pill("已通过","green")+'</b></div><div class="kv"><span>首单状态</span><b>'+pill("已完成","green")+'</b></div><div class="kv"><span>累计订单</span><b>8 笔</b></div><div class="kv"><span>复购次数</span><b>3 次</b></div><div class="kv"><span>汇率敏感度</span><b>高</b></div></div>','用户 ID')+
+box("风控决策记录",'<div class="metric-line"><span>2026-11-10 10:52 · RateQuote</span><b>标准用户点差 0.6%</b></div><div class="metric-line"><span>2026-11-02 14:03 · 登录设备</span><b>设备变更，验证通过</b></div><div class="metric-line"><span>2026-10-19 09:28 · KYC 审核</span><b>审核通过 · reviewer_04</b></div>',"查看全部")+'</div>'+
+box("用户资产与业务",tabs(["订单","收款人","优惠券钱包","客服会话"],"订单")+table(["订单号","创建时间","收款方式","汇款金额","到账金额","手续费","状态"],[
+["<span class=link>RM-20261110-00821</span>","2026-11-10 10:53","微信","€500.00","¥3,690.00","首单免 €5.99",pill("汇出成功","green")],
+["<span class=link>RM-20261103-00704</span>","2026-11-03 15:27","银联卡","€800.00","¥5,904.00","€5.99",pill("汇出成功","green")],
+["<span class=link>RM-20261028-00682</span>","2026-10-28 09:10","微信","€300.00","¥2,214.00","€2.99",pill("汇出成功","green")]
+]),"最近 3 笔")
+}
+if(id==="user-risk"){
+return '<div class="notice warn" style="margin-bottom:14px">该页面包含冻结账号、限额调整和黑名单操作。提交后将写入审计日志；冻结 / 解冻需 Admin 或 Risk 权限。</div><div class="grid two">'+box("用户与风险摘要",'<div class="user-card"><div class="big-avatar">L</div><div><div class="user-title">Laura Martín</div><div class="user-meta">U-204913 · +34 6••• 218</div></div></div><div class="divider"></div><div class="kv"><span>当前状态</span><b>'+pill("正常","green")+'</b></div><div class="kv"><span>近 30 天订单</span><b>8 笔 · €3,450</b></div><div class="kv"><span>最近风控信号</span><b>设备变更（已验证）</b></div><div class="kv"><span>KYC 状态</span><b>'+pill("已通过","green")+'</b></div>')+
+box("提交风控操作",'<div class="field-grid"><div class="field"><label>操作类型</label><div class="input">调整限额　v</div></div><div class="field"><label>生效范围</label><div class="input">7 天　v</div></div><div class="field"><label>单日限额</label><div class="input">€ 2,000</div></div><div class="field"><label>单月限额</label><div class="input">€ 8,000</div></div><div class="field" style="grid-column:1/-1"><label>操作原因（必填）</label><div class="input placeholder" style="height:72px;align-items:flex-start;padding-top:10px">请填写调整原因、审核依据及复查时间</div></div></div><div class="divider"></div><div class="page-actions" style="justify-content:flex-end">'+button("取消","")+' '+button("提交并记录","primary")+'</div>','二次确认')+'</div>'
+}
+if(id==="kyc"){
+return statCards([["待审核","待","12","较昨日 +2"],["需补件","补","5","等待用户提交"],["今日通过","过","36","通过率 88%"],["今日拒绝","拒","4","原因已记录"],["系统失败","!","2","需人工复核"]])+
+'<div class="toolbar">'+searchField("搜索用户 ID / KYC 任务号")+' '+selectField("状态：待审核")+' '+selectField("国家：西班牙")+' '+selectField("失败原因：全部")+'<span class="spacer"></span>'+button("批量分配","")+'</div>'+
+box("审核任务",table(["任务号","用户","证件类型","提交时间","活体状态","重试","风险标记","操作"],[
+["<span class=link>KYC-88214</span>","U-204913<div class=muted>Laura Martín</div>","西班牙居留卡","今天 10:51",pill("通过","green"),"0 次",pill("低","green"),"<span class=link>开始审核</span>"],
+["<span class=link>KYC-88213</span>","U-205117<div class=muted>Chen Li</div>","中国护照","今天 10:44",pill("通过","green"),"1 次",pill("低","green"),"<span class=link>开始审核</span>"],
+["<span class=link>KYC-88209</span>","U-205001<div class=muted>Wang Q.</div>","西班牙居留卡","今天 10:15",pill("失败","red"),"3 次",pill("中","amber"),"<span class=link>开始审核</span>"],
+["<span class=link>KYC-88192</span>","U-204922<div class=muted>Lin Zhang</div>","欧盟身份证","昨天 18:32",pill("通过","green"),"0 次",pill("低","green"),"<span class=link>开始审核</span>"],
+["<span class=link>KYC-88187</span>","U-204811<div class=muted>Mei Zhou</div>","中国护照","昨天 17:50",pill("通过","green"),"0 次",pill("低","green"),"<span class=link>开始审核</span>"]
+]),"按提交时间倒序")+pager("共 12 条待审核")
+}
+if(id==="kyc-detail"){
+return '<div class="grid two" style="margin-bottom:14px">'+box("审核对象",'<div class="user-card"><div class="big-avatar">L</div><div><div class="user-title">Laura Martín <span style="margin-left:7px">'+pill("待审核","amber")+'</span></div><div class="user-meta">U-204913 · +34 6••• 218 · 西班牙居民</div></div></div><div class="divider"></div><div class="grid two"><div class="kv"><span>证件类型</span><b>西班牙居留卡</b></div><div class="kv"><span>提交时间</span><b>2026-11-10 10:51</b></div><div class="kv"><span>活体检测</span><b>'+pill("通过","green")+'</b></div><div class="kv"><span>重试次数</span><b>0 次</b></div></div><div class="notice" style="margin-top:12px">证件图像仅 Risk / Admin 可查看，所有访问留痕。</div>')+
+box("证件与人脸核验",'<div class="grid equal"><div><div class="doc-preview"><span class="doc-label">证件正面</span><div class="doc-sheet"><div style="font-size:8px;color:#63798b">RESIDENCE CARD</div><div class="doc-photo"></div><div class="doc-line"></div><div class="doc-line" style="width:70%"></div><div class="doc-line" style="width:85%"></div></div><span class="doc-ok">OCR 信息完整</span></div><div class="small-note" style="margin-top:7px">证件号：•••• •••• 8261　有效期：2028-05-14</div></div><div><div class="doc-preview"><span class="doc-label">活体核验</span><div class="big-avatar" style="width:88px;height:88px;border-radius:50%;font-size:28px">LM</div><span class="doc-ok">相似度 97.4%</span></div><div class="small-note" style="margin-top:7px">人脸比对通过 · 无明显异常</div></div></div>')+'</div>'+
+box("审核决定",'<div class="field-grid"><div class="field"><label>决定</label><div class="input">选择审核结果　v</div></div><div class="field"><label>原因码</label><div class="input">请选择 reasonCode　v</div></div><div class="field" style="grid-column:1/-1"><label>审核备注</label><div class="input placeholder">如需补件，请填写引导文案；拒绝时原因必填</div></div></div><div class="page-actions" style="justify-content:flex-end;margin-top:14px">'+button("退回补件","")+' '+button("拒绝申请","danger")+' '+button("审核通过","primary")+'</div>')
+}
+if(id==="recipients"){
+return '<div class="toolbar">'+searchField("搜索收款人 / 用户 ID / 手机号")+' '+selectField("收款方式：全部")+' '+selectField("状态：启用")+' '+selectField("风险标记：全部")+'<span class="spacer"></span>'+button("导出列表","")+'</div>'+
+box("收款人列表",table(["收款人","用户","收款方式","绑定标识","创建时间","最近使用","状态","操作"],[
+["<span class=link>R-109244</span><div class=muted>王敏</div>","U-204913","微信","+34 6••• 218","2026-10-19","今天 10:52",pill("已启用","green"),"<span class=link>详情</span>"],
+["<span class=link>R-109201</span><div class=muted>张伟</div>","U-204913","银联卡","•••• 4821","2026-10-21","11 月 03 日",pill("已启用","green"),"<span class=link>详情</span>"],
+["<span class=link>R-109188</span><div class=muted>李梅</div>","U-205001","微信","+34 6••• 915","2026-10-18","11 月 09 日",pill("风险标记","amber"),"<span class=link>详情</span>"],
+["<span class=link>R-109155</span><div class=muted>陈红</div>","U-204811","银联卡","•••• 0396","2026-10-16","11 月 07 日",pill("已禁用","gray"),"<span class=link>详情</span>"],
+["<span class=link>R-109112</span><div class=muted>刘洋</div>","U-204722","微信","+34 6••• 461","2026-10-12","11 月 01 日",pill("已启用","green"),"<span class=link>详情</span>"]
+]),"共 1,284 条")
+}
+if(id==="recipient-detail"){
+return '<div class="grid two">'+box("收款人资料",'<div class="user-card"><div class="big-avatar">王</div><div><div class="user-title">王敏 <span style="margin-left:7px">'+pill("微信","green")+'</span></div><div class="user-meta">R-109244 · 所属用户 U-204913</div></div><span class="spacer"></span>'+button("禁用收款人","danger")+'</div><div class="divider"></div><div class="kv"><span>绑定手机号</span><b>+34 6••• 218</b></div><div class="kv"><span>创建时间</span><b>2026-10-19 09:45</b></div><div class="kv"><span>验证状态</span><b>'+pill("已验证","green")+'</b></div><div class="kv"><span>最近使用</span><b>2026-11-10 10:52</b></div><div class="kv"><span>风险标记</span><b>无</b></div>','微信收款')+
+box("关联订单",table(["订单号","时间","汇款金额","收款金额","订单状态"],[
+["<span class=link>RM-00821</span>","今天 10:53","€500.00","¥3,690.00",pill("汇出成功","green")],
+["<span class=link>RM-00782</span>","11 月 03 日","€300.00","¥2,214.00",pill("汇出成功","green")],
+["<span class=link>RM-00716</span>","10 月 28 日","€450.00","¥3,321.00",pill("汇出成功","green")]
+]),"最近 3 笔")+'</div>'
+}
+if(id==="orders"){
+return statCards([["全部订单","单","3,842","近 30 天"],["支付中","付","28","等待支付结果"],["待汇出","待","14","已支付"],["ETA 超时","!","3","需运营跟进"],["失败 / 取消","×","46","失败率 1.2%"]])+
+'<div class="toolbar">'+searchField("订单号 / 用户 ID / 收款人 ID")+' '+selectField("状态：全部")+' '+selectField("支付方式：全部")+' '+selectField("收款方式：全部")+' '+selectField("优惠券：全部")+'</div>'+
+box("订单列表",table(["订单号 / 用户","创建时间","支付方式","收款方式","汇款金额","到账金额","手续费","状态 / ETA"],[
+["<span class=link>RM-20261110-00821</span><div class=muted>U-204913 · Laura M.</div>","今天 10:53","银行 App 转账","微信","€500.00","¥3,690.00","首单免 €5.99",pill("汇出成功 · 1 分钟","green")],
+["<span class=link>RM-20261110-00820</span><div class=muted>U-205117 · Chen L.</div>","今天 10:47","电子银行","银联卡","€1,200.00","¥8,856.00","€5.99",pill("处理中 · 5–15 分钟","amber")],
+["<span class=link>RM-20261110-00819</span><div class=muted>U-204811 · Mei Z.</div>","今天 10:38","Apple Pay","微信","€350.00","¥2,583.00","券减免 50%",pill("已支付 · 1 分钟","blue")],
+["<span class=link>RM-20261110-00818</span><div class=muted>U-203605 · Wang Q.</div>","今天 10:22","卡闪付","银联卡","€800.00","¥5,904.00","€5.99",pill("需处理 · 超时","red")],
+["<span class=link>RM-20261110-00815</span><div class=muted>U-204922 · Lin Z.</div>","今天 09:58","银行 App 转账","微信","€240.00","¥1,771.20","€5.99",pill("汇出成功 · 1 分钟","green")]
+]),"3,842 笔订单")+pager("显示 1–5 条")
+}
+if(id==="order-detail"){
+return '<div class="grid two" style="margin-bottom:14px">'+box("订单摘要",'<div class="grid two"><div class="kv"><span>订单状态</span><b>'+pill("汇出成功","green")+'</b></div><div class="kv"><span>reasonCode</span><b>—</b></div><div class="kv"><span>汇款金额</span><b>€500.00</b></div><div class="kv"><span>到账金额</span><b>¥3,690.00</b></div><div class="kv"><span>支付方式</span><b>银行 App 转账</b></div><div class="kv"><span>收款方式</span><b>微信 · +86 138••• 8812</b></div><div class="kv"><span>预计到账</span><b>约 1 分钟</b></div><div class="kv"><span>创建时间</span><b>2026-11-10 10:53:18</b></div></div><div class="divider"></div><div class="page-actions">'+button("重新计算 ETA","")+' '+button("添加客服备注","")+' '+button("风控标记","danger")+'</div>','RM-20261110-00821')+
+box("订单时间线",'<div class="timeline"><div class="timeline-item"><div class="timeline-title">订单已创建</div><div class="timeline-time">10:53:18 · quoteId Q-770021 · 规则 SPREAD-BASE-01</div></div><div class="timeline-item"><div class="timeline-title">用户完成付款</div><div class="timeline-time">10:54:02 · PAYMENT_CHANNEL_PROCESSING 已解除</div></div><div class="timeline-item"><div class="timeline-title">上游确认到账</div><div class="timeline-time">10:54:41 · 收款方式 WECHAT</div></div><div class="timeline-item"><div class="timeline-title">订单完成</div><div class="timeline-time">总耗时 1 分 23 秒</div></div></div>','状态流转')+'</div>'+
+'<div class="grid equal">'+box("费用与汇率",'<div class="kv"><span>用户汇率</span><b>7.3800</b></div><div class="kv"><span>中行参考汇率</span><b><del>7.3638</del></b></div><div class="kv"><span>优惠券</span><b>首单手续费全免</b></div><div class="kv"><span>基础手续费</span><b><del>€5.99</del> → €0.00</b></div><div class="kv"><span>本单毛利预估</span><b>€3.00</b></div>')+box("客服与风控备注",'<div class="notice">客户确认收款方式为本人微信，订单到账成功。系统 reasonCode：无异常。</div><div class="divider"></div><div class="small-note">操作记录：Ops-02 于 10:55 查看订单；客服备注仅后台可见。</div>')+'</div>'
+}
+if(id==="reason-codes"){
+return '<div class="toolbar">'+searchField("搜索 code / 文案")+' '+selectField("分类：全部")+' '+selectField("状态：启用")+'<span class="spacer"></span>'+button("+ 新建原因码","primary")+'</div>'+
+box("原因码字典",table(["Code","分类","客服标题","前台提示","建议处理","严重级别","状态","操作"],[
+["<span class=strong>ETA_WECHAT_1_MINUTE</span>","到账时间","微信到账中","微信收款预计约 1 分钟到账","继续等待","低",pill("启用","green"),"<span class=link>编辑</span>"],
+["<span class=strong>ETA_OTHER_5_15_MINUTES</span>","到账时间","收款处理中","其他收款方式预计 5–15 分钟到账","继续等待","低",pill("启用","green"),"<span class=link>编辑</span>"],
+["<span class=strong>PAYMENT_CHANNEL_PROCESSING</span>","支付处理中","正在确认付款","付款确认中，请稍后查看订单","检查支付渠道","中",pill("启用","green"),"<span class=link>编辑</span>"],
+["<span class=strong>KYC_PENDING_REVIEW</span>","开户审核","KYC 审核中","资料审核中，完成后即可汇款","等待审核","低",pill("启用","green"),"<span class=link>编辑</span>"],
+["<span class=strong>RISK_HOLD</span>","风控","订单需要核验","订单核验中，客服将协助处理","联系 Risk","高",pill("启用","green"),"<span class=link>编辑</span>"],
+["<span class=strong>UPSTREAM_TIMEOUT</span>","上游异常","上游确认超时","订单处理中，客服正在跟进","升级上游","高",pill("启用","green"),"<span class=link>编辑</span>"]
+]),"共 8 个原因码")+
+'<div class="notice" style="margin-top:13px">字段：code、category、cs_title、cs_detail、app_tip、next_best_action、severity。reasonCode 由订单和 ETA 服务写入，客服界面只读。</div>'
+}
+if(id==="eta-rules"){
+return '<div class="notice" style="margin-bottom:14px">统一到账承诺：微信收款约 1 分钟到账；其他收款方式预计 5–15 分钟到账。第一版不按周内 / 周末区分 ETA。</div>'+
+'<div class="grid equal" style="margin-bottom:14px">'+box("微信收款规则",'<div class="field-grid"><div class="field"><label>适用收款方式</label><div class="input">WECHAT</div></div><div class="field"><label>规则状态</label><div class="input">启用　<span class=switch on style="margin-left:auto"></span></div></div><div class="field"><label>ETA 类型</label><div class="input">WECHAT_1_MINUTE</div></div><div class="field"><label>预计到账文案</label><div class="input">最快约 1 分钟到账</div></div><div class="field"><label>ETA 最小值</label><div class="input">1 <span class=trail>分钟</span></div></div><div class="field"><label>超时阈值</label><div class="input">1 <span class=trail>分钟</span></div></div></div><div class="divider"></div>'+switchRow("按周末单独配置","第一版统一使用同一 ETA",false)+'</div>')+
+box("其他收款方式规则",'<div class="field-grid three"><div class="field"><label>适用方式</label><div class="input">银联卡 / 其他收款方式</div></div><div class="field"><label>ETA 类型</label><div class="input">OTHER_5_15_MINUTES</div></div><div class="field"><label>规则状态</label><div class="input">启用　<span class=switch on style="margin-left:auto"></span></div></div><div class="field"><label>ETA 最小值</label><div class="input">5 <span class=trail>分钟</span></div></div><div class="field"><label>ETA 最大值</label><div class="input">15 <span class=trail>分钟</span></div></div><div class="field"><label>超时阈值</label><div class="input">15 <span class=trail>分钟</span></div></div></div><div class="divider"></div><div class="field-grid"><div class="field"><label>前台展示文案</label><div class="input">预计 5–15 分钟到账</div></div><div class="field"><label>客服提示</label><div class="input">已超过 15 分钟时创建跟进任务</div></div></div><div class="page-actions" style="justify-content:flex-end;margin-top:14px">'+button("取消","")+' '+button("保存 ETA 规则","primary")+'</div>','上次更新：今天 09:12')
+}
+if(id==="spread-rules"){
+return '<div class="toolbar">'+selectField("目标市场：西班牙")+' '+selectField("用户分层：全部")+' '+selectField("状态：启用")+'<span class="spacer"></span>'+button("+ 新建策略","primary")+'</div>'+
+box("点差策略",table(["策略 ID","用户分层","适用范围","点差规则","优先级","命中量（7 天）","更新时间","状态"],[
+["SPREAD-BASE-01","标准用户","全渠道","基准上游汇率 × (1 − 0.6%)","100","1,942","今天 09:12",pill("启用","green")],
+["SPREAD-NEW-02","新用户首单","首单支付","首单点差 0.3% · 手续费免 €5.99","80","328","昨天 17:30",pill("启用","green")],
+["SPREAD-WEEKEND-03","周末活动","仅活动配置","按指定汇率上限执行","60","0","—",pill("草稿","gray")],
+["SPREAD-WHITELIST-04","运营白名单","指定用户","点差下限 0.4%","40","21","11 月 08 日",pill("待审核","amber")]
+]),"4 条规则")+box("策略命中预览",'<div class="grid three"><div class="metric-line"><span>优先级顺序</span><b>数值越小越优先</b></div><div class="metric-line"><span>试算用户</span><b>标准用户</b></div><div class="metric-line"><span>当前命中</span><b>SPREAD-BASE-01</b></div></div><div class="notice" style="margin-top:9px">每日最优汇率开关只控制展示；实际汇率、点差与预估毛利均写入 RateQuote 和 SpreadDecisionLog。</div>','策略说明')
+}
+if(id==="quote-audit"){
+return '<div class="toolbar">'+searchField("quoteId / 用户 ID / 订单号")+' '+selectField("规则：全部")+' '+selectField("日期：今天")+'<span class="spacer"></span>'+button("导出命中记录","")+'</div>'+
+box("报价命中记录",table(["报价 ID","用户","订单号","上游汇率","用户汇率","点差","命中策略","报价时间"],[
+["<span class=link>Q-770021</span>","U-204913","RM-00821","7.4250","7.3800","0.61%","SPREAD-BASE-01","10:53:16"],
+["<span class=link>Q-770018</span>","U-205117","RM-00820","7.4250","7.3800","0.61%","SPREAD-BASE-01","10:47:08"],
+["<span class=link>Q-770005</span>","U-204811","RM-00819","7.4250","7.4027","0.30%","SPREAD-NEW-02","10:38:44"],
+["<span class=link>Q-769982</span>","U-203605","—","7.4250","7.3800","0.61%","SPREAD-BASE-01","10:22:31"],
+["<span class=link>Q-769961</span>","U-204922","RM-00815","7.4250","7.3800","0.61%","SPREAD-BASE-01","09:58:09"]
+]),"近 24 小时")+pager("共 124 条")
+}
+if(id==="profit-simulator"){
+return '<div class="grid two">'+box("模拟条件",'<div class="field-grid"><div class="field"><label>汇款金额</label><div class="input">1,000.00 <span class=trail>EUR</span></div></div><div class="field"><label>支付方式</label><div class="input">银行 App 转账　v</div></div><div class="field"><label>收款方式</label><div class="input">微信　v</div></div><div class="field"><label>用户类型</label><div class="input">新用户首单　v</div></div><div class="field"><label>上游汇率</label><div class="input">7.4250</div></div><div class="field"><label>命中策略</label><div class="input">SPREAD-NEW-02</div></div><div class="field"><label>手续费优惠</label><div class="input">首单 €5.99 全免　v</div></div><div class="field"><label>单次优惠券</label><div class="input">不使用　v</div></div></div><div style="margin-top:14px">'+button("计算预估毛利","primary")+'</div>')+
+box("毛利测算结果",'<div class="metric-line"><span>用户汇率</span><b>7.4027</b></div><div class="metric-line"><span>用户到账金额</span><b>¥7,402.70</b></div><div class="metric-line"><span>汇率收入</span><b>€3.00</b></div><div class="metric-line"><span>手续费收入</span><b>€0.00 <small class=muted>（首单全免）</small></b></div><div class="metric-line"><span>上游成本</span><b>− €1.80</b></div><div class="divider"></div><div class="metric-line"><span>预估单笔毛利</span><b class=text-teal style="font-size:18px">€1.20</b></div><div class="notice" style="margin-top:11px">仅供运营策略评估，实际毛利以订单结算和上游账单为准。</div>','模拟输出')+'</div>'
+}
+if(id==="fees"){
+return '<div class="notice" style="margin-bottom:14px">基础手续费 €5.99。首单用户全额免除；再次汇款可使用单次百分比优惠券减免基础手续费。</div>'+
+'<div class="grid two">'+box("基础费用项",'<div class="metric-line"><span>基础手续费</span><b>€ 5.99</b></div><div class="metric-line"><span>首单优惠</span><b>'+pill("100% 全免","green")+'</b></div><div class="metric-line"><span>银行转账</span><b>€ 0.00 固定</b></div><div class="metric-line"><span>电子银行通道费</span><b>€ 2.00 固定</b></div><div class="metric-line"><span>卡 / Apple Pay</span><b>按上游实际成本计算</b></div><div class="small-note" style="margin-top:10px">各支付方式上游费用单独记账，不混入基础手续费优惠。</div>','费用配置')+
+box("手续费优惠规则",'<div class="field-grid"><div class="field"><label>首单免手续费</label><div class="input">€ 5.99 全免 <span class=switch on style="margin-left:auto"></span></div></div><div class="field"><label>优惠券减免方式</label><div class="input">按模板比例减免基础手续费</div></div><div class="field"><label>券使用次数</label><div class="input">单次使用</div></div><div class="field"><label>优惠金额计算</label><div class="input">€5.99 × discountRate</div></div></div><div class="divider"></div><div class="notice blue">示例：discountRate = 50% 时，基础手续费减免 €3.00；优惠比例由优惠券模板后台设置。</div><div class="page-actions" style="justify-content:flex-end;margin-top:14px">'+button("保存手续费规则","primary")+'</div>','适用于首单及优惠券')
++'</div>'
+}
+if(id==="coupon-templates"){
+return '<div class="toolbar">'+searchField("模板名称 / Template ID")+' '+selectField("状态：全部")+' '+selectField("适用方式：全部")+'<span class="spacer"></span>'+button("+ 新建优惠券模板","primary")+'</div>'+
+box("券模板",table(["模板名称","减免比例","适用日期","仅微信","有效期","每用户限次","已发放","状态","操作"],[
+["首单后回流券","50%","周内 ✓ / 周末 ✓","否","15 天","1 次","1,284",pill("启用","green"),"<span class=link>编辑</span>"],
+["微信专享券","100%","周内 ✓ / 周末 ✓","是","7 天","1 次","382",pill("启用","green"),"<span class=link>编辑</span>"],
+["周末运营券","30%","周内 — / 周末 ✓","否","30 天","1 次","0",pill("草稿","gray"),"<span class=link>编辑</span>"],
+["高价值用户券","25%","周内 ✓ / 周末 ✓","否","45 天","1 次","76",pill("待审核","amber"),"<span class=link>编辑</span>"]
+]),"4 个模板")+
+'<div class="grid two" style="margin-top:14px">'+box("模板配置项",'<div class="metric-line"><span>折扣比例</span><b>后台可编辑（0–100%）</b></div><div class="metric-line"><span>可用日期</span><b>周内 / 周末分别开关</b></div><div class="metric-line"><span>适用收款方式</span><b>可限制为仅微信收款</b></div><div class="metric-line"><span>有效期选项</span><b>7 / 15 / 30 / 45 天</b></div><div class="metric-line"><span>核销限制</span><b>每张券限用 1 次</b></div>')+
+box("第一版范围",'<div class="notice">只保留后台手动或运营任务发券、撤销、核销查询。第一版不包含邀请关系、邀请奖励或裂变活动。</div><div class="small-note" style="margin-top:12px">优惠券只按配置比例减免 €5.99 基础手续费，折扣后金额按两位小数舍入。</div>')+'</div>'
+}
+if(id==="coupon-template-edit"){
+return '<div class="grid two"><section class="card"><div class="card-title"><div><h2>模板基本信息</h2><p>用于减免基础手续费 €5.99</p></div><span class="pill green">启用</span></div>'+fieldGrid([["模板名称","首单后回流券"],["Template ID","CP-TPL-001"],["优惠比例","50%","可设置 0–100%"],["有效期","15 天","可选 7 / 15 / 30 / 45 天"],["单用户使用次数","1 次"],["发券后开始计时","是"]])+'<div class="notice" style="margin-top:14px">折扣金额按 €5.99 × 减免比例计算，单次核销。</div></section><section class="card"><div class="card-title"><div><h2>适用条件</h2><p>模板生效后按该规则校验</p></div></div>'+switchRow("周内可用","weekdayEnabled",true)+switchRow("周末可用","weekendEnabled",true)+switchRow("仅限微信收款","wechatOnly",false)+'<div class="divider"></div><div class="field"><label>有效期</label><div class="segment"><span>7 天</span><span class="active">15 天</span><span>30 天</span><span>45 天</span></div></div><div class="notice warn" style="margin-top:15px">第一版不包含邀请关系、邀请奖励或裂变活动。</div></section></div><div class="page-actions" style="justify-content:flex-end;margin-top:15px">'+button("取消","")+' '+button("保存模板","primary")+'</div>'
+}
+if(id==="coupon-operations"){
+return '<div class="stats" style="grid-template-columns:repeat(4,1fr)">'+statCards([["今日发放","发","48","运营手动 12"],["可用中","券","1,274","有效期内"],["今日核销","用","29","单次核销"],["已撤销","撤","3","未使用券"]]).replace('<div class="stats">','').replace('</div>','')+'</div>'+
+'<div class="toolbar">'+searchField("用户 ID / 券码 / 订单号")+' '+selectField("操作：全部")+' '+selectField("状态：全部")+'<span class="spacer"></span>'+button("撤销选中券","")+' '+button("+ 发放优惠券","primary")+'</div>'+
+box("优惠券记录",table(["券码","用户","模板","减免比例","有效期至","状态","关联订单","发放来源","操作"],[
+["<span class=strong>CP-8A21••</span>","U-204913","首单后回流券","50%","2026-11-25",pill("可使用","green"),"—","运营发放","<span class=link>撤销</span>"],
+["<span class=strong>CP-7C92••</span>","U-204811","微信专享券","100%","2026-11-17",pill("已核销","blue"),"RM-00819","运营发放","<span class=link>查看订单</span>"],
+["<span class=strong>CP-6F11••</span>","U-204922","周末运营券","30%","2026-11-12",pill("已过期","gray"),"—","运营发放","—"],
+["<span class=strong>CP-5D04••</span>","U-203605","首单后回流券","50%","2026-11-24",pill("已撤销","red"),"—","客服申请","<span class=link>原因</span>"],
+["<span class=strong>CP-4E88••</span>","U-204722","微信专享券","100%","2026-11-16",pill("可使用","green"),"—","运营发放","<span class=link>撤销</span>"]
+]),"最近发放")+pager("共 1,745 条")
+}
+if(id==="push-schedules"){
+return '<div class="stats" style="grid-template-columns:repeat(4,1fr)">'+statCards([["启用计划","计划","6","固定汇款提醒"],["今日待发送","待","184","按用户时区"],["今日成功","✓","172","发送成功率 93.5%"],["失败待查","!","12","查看原因"]]).replace('<div class="stats">','').replace('</div>','')+'</div>'+
+'<div class="toolbar">'+selectField("状态：启用")+' '+selectField("用户分组：全部")+' '+selectField("下次发送：全部")+'<span class="spacer"></span>'+button("+ 新建提醒计划","primary")+'</div>'+
+box("固定汇款提醒计划",table(["计划名称","触发条件","用户范围","发送时间","内容模板","预计触达","状态","操作"],[
+["月度汇款提醒","距上次汇款 30 天","近 90 天汇款用户","本地 10:00","月度提醒-简洁","1,204",pill("启用","green"),"<span class=link>编辑</span>"],
+["报价未完成提醒","创建报价后 2 小时未支付","符合 Push 授权用户","用户本地时间","报价提醒-02","342",pill("启用","green"),"<span class=link>编辑</span>"],
+["首单支付提醒","首单报价后 24 小时","KYC 通过且未首汇","本地 18:30","首单引导","218",pill("暂停","gray"),"<span class=link>编辑</span>"],
+["订单完成关怀","订单完成后 1 天","最近完成订单用户","本地 11:00","完成关怀","—",pill("草稿","gray"),"<span class=link>编辑</span>"]
+]),"可按计划停用 / 修改")+box("最近发送记录",table(["时间","计划","用户数","成功","失败","失败原因"],[
+["今天 10:00","月度汇款提醒","184","172","12","Token 无效"],
+["今天 09:30","报价未完成提醒","62","60","2","用户已关闭通知"]
+]),"查看日志")+'</div>'
+}
+if(id==="support"){
+return '<div class="grid two"><div class="card" style="padding:0"><div class="card-title" style="padding:16px 17px 3px"><div><h2>会话队列</h2><p>按未读、风险与 SLA 优先级排列</p></div>'+button("筛选","")+'</div>'+tabs(["全部 86","未读 6","ETA 异常 3","KYC 5"],"未读 6")+
+'<div>'+[
+["LM","Laura Martín","订单 RM-00821 · ETA 到账确认","2 分钟","询问微信到账时间","teal"],
+["CL","Chen Li","KYC-88214 · 资料审核","8 分钟","补充证件背面照片","amber"],
+["WQ","Wang Q.","订单 RM-00818 · 上游超时","12 分钟","订单超过预计时间未到账","red"],
+["MZ","Mei Zhou","优惠券核销","21 分钟","优惠券折扣比例确认","gray"],
+["LZ","Lin Zhang","订单 RM-00811 · 已完成","1 小时","查询汇款记录","gray"]
+].map(function(x,i){return '<div style="display:flex;gap:10px;padding:12px 16px;border-top:1px solid #f0f2f4;background:'+(i===0?"#f0faf8":"#fff")+'"><div class="big-avatar" style="width:34px;height:34px;border-radius:50%;font-size:11px">'+x[0]+'</div><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:10px">'+x[1]+'</b><span class="muted" style="font-size:9px">'+x[3]+'</span></div><div class="muted" style="font-size:9px;margin:4px 0">'+x[2]+'</div><div style="font-size:10px;color:#607181">'+x[4]+'</div></div><span class="pill '+x[5]+'">'+(i===2?"紧急":"待回复")+'</span></div>'}).join("")+'</div></div>'+
+box("当前会话概览",'<div class="user-card"><div class="big-avatar">LM</div><div><div class="user-title">Laura Martín</div><div class="user-meta">U-204913 · Español · 已验证用户</div></div><span class="spacer"></span>'+pill("未读","amber")+'</div><div class="divider"></div><div class="kv"><span>关联订单</span><b><span class=link>RM-20261110-00821</span></b></div><div class="kv"><span>订单状态</span><b>'+pill("汇出成功","green")+'</b></div><div class="kv"><span>收款方式</span><b>微信</b></div><div class="kv"><span>到账 ETA</span><b>约 1 分钟</b></div><div class="kv"><span>reasonCode</span><b>—</b></div><div class="notice" style="margin-top:12px">客服话术按当前 ETA、订单状态和 reasonCode 推荐，不区分周末或夜间规则。</div><div class="page-actions" style="margin-top:12px">'+button("打开会话详情","primary")+'</div>')+'</div>'
+}
+if(id==="support-detail"){
+return '<div class="grid two"><div class="card"><div class="card-title"><div><h2>与 Laura Martín 的会话</h2><p>CS-310842 · 未读 · SLA 剩余 8 分钟</p></div>'+pill("优先处理","amber")+'</div><div style="height:380px;overflow:hidden;background:#f8fafb;border:1px solid #edf0f3;border-radius:8px;padding:15px"><div style="max-width:72%;background:#fff;border:1px solid #e9edf1;border-radius:0 9px 9px 9px;padding:10px 12px;font-size:10px;line-height:1.6;color:#506274">Hola, ¿cuánto tarda en llegar el dinero? Pagué hace un momento.<div class=small-note style="margin-top:5px">10:56 · 用户</div></div><div style="max-width:77%;margin:12px 0 0 auto;background:#e8f6f3;border:1px solid #d7eeea;border-radius:9px 0 9px 9px;padding:10px 12px;font-size:10px;line-height:1.6;color:#3c6262">微信收款通常约 1 分钟到账。我们正在查看订单状态，如超过预计时间会继续协助您处理。<div class=small-note style="margin-top:5px;text-align:right">10:57 · CS-04</div></div><div style="max-width:68%;background:#fff;border:1px solid #e9edf1;border-radius:0 9px 9px 9px;padding:10px 12px;font-size:10px;line-height:1.6;color:#506274;margin-top:12px">Ya llegó, gracias.<div class=small-note style="margin-top:5px">10:58 · 用户</div></div></div><div class="input placeholder" style="height:64px;margin-top:10px;align-items:flex-start;padding-top:11px">输入回复…</div><div class="page-actions" style="justify-content:flex-end;margin-top:9px">'+button("插入话术","")+' '+button("发送回复","primary")+'</div></div>'+
+'<div>'+box("订单 Context",'<div class="kv"><span>订单号</span><b>RM-20261110-00821</b></div><div class="kv"><span>订单状态</span><b>'+pill("汇出成功","green")+'</b></div><div class="kv"><span>收款方式</span><b>WECHAT</b></div><div class="kv"><span>ETA</span><b>WECHAT_1_MINUTE</b></div><div class="kv"><span>reasonCode</span><b>无</b></div><div class="kv"><span>已到账</span><b>10:58:41</b></div>','接口自动返回')+
+box("推荐话术",'<div class="notice">“微信收款通常约 1 分钟到账。您的订单已经完成，请确认微信收款账户。”</div><div class="divider"></div><div class="small-note">模板：ETA_WECHAT_1_MINUTE · 当前订单状态已完成</div><div style="margin-top:10px">'+button("使用此话术","soft")+'</div>','推荐 1')+'</div></div>'
+}
+if(id==="finance"){
+return '<div class="stats" style="grid-template-columns:repeat(4,1fr)">'+statCards([["待导入文件","文","2","上游结算文件"],["待核对","笔","18","金额差异或状态差异"],["本周对账订单","单","2,184","自动匹配 98.9%"],["待退款 / 撤销","笔","4","Finance 处理"]]).replace('<div class="stats">','').replace('</div>','')+'</div>'+
+'<div class="toolbar">'+selectField("结算周期：2026-11-10")+' '+selectField("状态：待核对")+' '+searchField("订单号 / 上游流水号")+'<span class="spacer"></span>'+button("导入结算文件","primary")+'</div>'+
+box("对账批次",table(["批次号","上游 / 通道","结算日期","订单数","自动匹配","差异数","文件","状态","操作"],[
+["<span class=link>REC-20261110-02</span>","上游 A · 微信","2026-11-10","1,245","1,230","15","settlement_1110.csv",pill("待核对","amber"),"<span class=link>查看差异</span>"],
+["<span class=link>REC-20261110-01</span>","上游 B · 银联卡","2026-11-10","642","640","2","union_1110.csv",pill("待核对","amber"),"<span class=link>查看差异</span>"],
+["<span class=link>REC-20261109-02</span>","上游 A · 微信","2026-11-09","1,108","1,108","0","settlement_1109.csv",pill("已完成","green"),"<span class=link>查看</span>"]
+]),"最近结算批次")+box("差异订单",table(["订单号","我方金额","上游金额","差异","差异原因","处理建议","操作"],[
+["RM-00818","€800.00","€800.00","状态未回写","上游超时后补回执","重新拉取状态","<span class=link>复核</span>"],
+["RM-00791","¥5,904.00","¥5,880.00","¥24.00","到账金额差异","检查汇率与费用","<span class=link>复核</span>"]
+]),"批次 REC-20261110-02")+'</div>'
+}
+if(id==="ops-config"){
+return '<div class="grid two">'+box("目标市场与展示",'<div class="field-grid"><div class="field"><label>目标市场</label><div class="input">西班牙</div></div><div class="field"><label>支持语言</label><div class="input">简体中文 / Español</div></div><div class="field"><label>用户端到账说明</label><div class="input">微信约 1 分钟；其他方式预计 5–15 分钟</div></div><div class="field"><label>ETA 展示方式</label><div class="input">按收款方式　v</div></div></div><div class="divider"></div>'+switchRow("展示今日最优汇率","用户端首页运营开关",true)+switchRow("展示中行参考汇率","优惠汇率上方显示划线参考价",true)+switchRow("默认选择微信支付","用户新建订单时优先选中",true)+'<div class="notice" style="margin-top:12px">ETA 文案不配置周末暂停、夜间窗口或按周内 / 周末切换。</div>','前台运营开关')+
+box("优惠券模板配置",'<div class="field-grid"><div class="field"><label>首单基础手续费优惠</label><div class="input">€5.99 全免</div></div><div class="field"><label>单次券减免比例</label><div class="input">按模板后台设置</div></div><div class="field"><label>可选有效期</label><div class="input">7 / 15 / 30 / 45 天</div></div><div class="field"><label>收款方式限制</label><div class="input">可配置仅限微信</div></div></div><div class="divider"></div>'+switchRow("周内可用","模板级开关",true)+switchRow("周末可用","模板级开关",true)+'<div class="divider"></div><div class="notice warn">第一版不启用邀请关系、邀请奖励和裂变活动。</div><div class="page-actions" style="justify-content:flex-end;margin-top:13px">'+button("保存运营配置","primary")+'</div>','版本：MVP')
++'</div>'
+}
+if(id==="roles"){
+return '<div class="grid two">'+box("角色列表",table(["角色","人员数","主要权限","最近更新","操作"],[
+["Admin · 超级管理员","2","全量读写","11 月 02 日","<span class=link>编辑</span>"],
+["Ops · 运营","5","订单 / 配置查看与部分编辑","11 月 02 日","<span class=link>编辑</span>"],
+["CS · 客服","8","用户、订单、工单与聊天","11 月 02 日","<span class=link>编辑</span>"],
+["Risk · 风控","2","KYC、限额、冻结、黑名单","11 月 02 日","<span class=link>编辑</span>"],
+["Finance · 财务","2","对账、结算、退款","11 月 02 日","<span class=link>编辑</span>"],
+["Marketing · 市场","1","优惠券与活动配置","11 月 02 日","<span class=link>编辑</span>"]
+]),button("",""))+
+box("Marketing · 权限详情",'<div class="user-card"><div class="big-avatar" style="border-radius:10px">M</div><div><div class="user-title">Marketing</div><div class="user-meta">优惠券与运营活动角色 · 1 名成员</div></div><span class="spacer"></span>'+button("保存角色","primary")+'</div><div class="divider"></div><div class="metric-line"><b>模块权限</b><b>读取</b><b>编辑</b><b>导出</b></div>'+[
+["Dashboard","✓","—","—"],["Orders","只读","—","只读"],["Coupon Templates","✓","✓","✓"],["Coupon Issue / Revoke","✓","✓","—"],["Fees","只读","—","—"],["KYC / Risk","—","—","—"]
+].map(function(r){return '<div class="metric-line"><span>'+r[0]+'</span><b class=text-teal>'+r[1]+'</b><b>'+r[2]+'</b><b>'+r[3]+'</b></div>'}).join("")+'<div class="notice" style="margin-top:12px">高危权限（冻结、黑名单、退款、KYC 审批）需单独授权并留存操作原因。</div>','RBAC 权限矩阵')+'</div>'
+}
+if(id==="audit"){
+return '<div class="toolbar">'+searchField("操作者 / 资源 ID / 操作内容")+' '+selectField("模块：全部")+' '+selectField("操作类型：全部")+' '+selectField("时间：近 7 天")+'<span class="spacer"></span>'+button("导出审计日志","")+'</div>'+
+box("操作审计日志",table(["时间","操作者","角色","模块 / 资源","操作","修改前 → 修改后","IP / 设备","详情"],[
+["今天 09:12:38","ops_02","Ops","ETA Rules · WECHAT","更新 ETA 阈值","2 分钟 → 1 分钟","83.45.••.19","<span class=link>查看</span>"],
+["今天 08:44:17","risk_01","Risk","Users · U-203605","调整限额","€1,000 → €2,000","83.45.••.19","<span class=link>查看</span>"],
+["昨天 17:30:06","mkt_01","Marketing","Coupon · CP-WEEKEND","修改减免比例","25% → 30%","81.33.••.04","<span class=link>查看</span>"],
+["昨天 15:11:50","admin_01","Admin","Roles · Marketing","更新权限","导出：关闭 → 开启","81.33.••.04","<span class=link>查看</span>"],
+["11 月 08 日 10:07:22","fin_02","Finance","Orders · RM-00791","订单退款","— → €800.00","90.12.••.78","<span class=link>查看</span>"]
+]),"记录不可由运营角色删除")+pager("共 2,941 条")
+}
+return '<div class="notice">选择左侧菜单查看后台功能页面。</div>'
+}
+function renderLogin(){
+return '<div class="login-wrap"><div class="login-art"><div class="login-copy"><div class="login-kicker">KUAIZI REMIT · OPERATIONS</div><h1>让每一笔跨境汇款<br>清晰、可控、可追踪</h1><p>汇率、手续费、到账进度与客户服务在一个后台完成协同。欢迎登录筷子闪汇管理控制台。</p><div class="login-stats"><div><b>实时订单</b><span>全链路状态追踪</span></div><div><b>统一规则</b><span>ETA · 费用 · 优惠券</span></div><div><b>安全审计</b><span>权限分级留痕</span></div></div></div></div><div class="login-panel"><div class="login-box"><div class="login-logo"><div class="brand-mark">KZ</div><div><div class="brand-name" style="color:#1b354c">筷子闪汇</div><div class="brand-sub" style="color:#93a0ac">ADMIN CONSOLE</div></div></div><h2>欢迎回来</h2><div class="sub">登录管理后台以继续</div><div class="field"><label>后台账号</label><div class="input placeholder">请输入账号 / 企业邮箱</div></div><div class="field"><label>密码</label><div class="input placeholder">请输入密码 <span class=trail>◉</span></div></div><div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#788899;margin:11px 0 14px"><span>□ 记住我</span><span class=link>忘记密码？</span></div><button class="btn primary">登录后台</button><div class="login-foot">仅限授权人员访问 · 所有操作均会记录审计日志</div></div></div></div>'
+}
+function renderApp(id){
+const def=pageDefs[id]||pageDefs.dashboard;
+const groups=navGroups.map(function(g){return '<div class="nav-group"><div class="nav-label">'+g.name+'</div>'+g.items.map(function(k){const d=pageDefs[k];return '<a class="nav-link '+(k===(def.nav||id)?"active":"")+'" href="?screen='+k+'"><span class="nav-ico">'+d.menu.slice(0,1)+'</span><span>'+d.menu+'</span></a>'}).join("")+'</div>'}).join("");
+const crumb=def.group+"　/　"+def.menu;
+return '<div class="app"><aside class="sidebar"><div class="brand"><div class="brand-mark">KZ</div><div><div class="brand-name">筷子闪汇</div><div class="brand-sub">ADMIN CONSOLE</div></div></div>'+groups+'<div class="sidebar-foot"><strong>MVP 运营规则</strong>微信收款约 1 分钟<br>其他收款方式 5–15 分钟<br>首单 €5.99 基础手续费全免</div></aside><main class="main"><header class="topbar"><div class="crumb">跨境汇款　/　'+crumb+'</div><div class="top-search"><i class="search-mark"></i><input placeholder="搜索用户、订单、券码、工单号"></div><div class="top-action">?</div><div class="top-action">♢<i class=dot></i></div><div class="user-menu"><div class="user-avatar">OP</div><div><div class="user-name">Ops Admin</div><div class="user-role">运营管理员　v</div></div></div></header><div class="content">'+pageHeader(def)+contentFor(id)+'<div class="screen-tag">筷子闪汇 · 管理后台 UI 原型　/　'+def.title+'</div></div></main></div>'
+}
+const params=new URLSearchParams(location.search);
+const screen=params.get("screen")||"dashboard";
+document.title=(screen==="login"?"登录":"筷子闪汇｜"+((pageDefs[screen]||pageDefs.dashboard).title));
+document.getElementById("root").innerHTML=screen==="login"?renderLogin():renderApp(screen);
+window.__ADMIN_SCREENS__=["login"].concat(Object.keys(pageDefs));
+</script>
+</body>
+</html>
