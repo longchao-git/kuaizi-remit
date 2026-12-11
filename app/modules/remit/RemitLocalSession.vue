@@ -400,7 +400,8 @@
               {{ receiveAmountText }}
             </text>
           </view>
-          <view class="line payout">
+          <view class="line home-rate-line"><text>筷子闪汇优惠汇率</text><text>{{ quote ? (quote.rate_ten_thousandths / 10000).toFixed(4) : '—' }}</text></view>
+          <view class="line payout home-payout-line">
             <view>
               <text>{{ payoutMethod === 'bank' ? '银行卡收款' : '微信收款' }}</text>
               <text class="muted block">人民币到账方式</text>
@@ -411,8 +412,7 @@
         </view>
 
         <view v-if="quote" class="quote-breakdown session-quote-costs" aria-label="报价费用">
-          <view class="line"><text>{{ usesBankRecipient(quote) ? '筷子闪汇报价汇率' : quote.can_submit ? '筷子闪汇锁定汇率' : '筷子闪汇试算汇率' }}</text><text>{{ (quote.rate_ten_thousandths / 10000).toFixed(4) }}</text></view>
-          <view class="line quote-fee-line">
+          <view class="line">
             <text>汇款手续费</text>
             <view class="inline quote-fee-values">
               <text v-if="quote.discount_minor" class="strike">€{{ formatAmount(quote.base_fee_minor) }}</text>
@@ -1648,7 +1648,14 @@ onMounted(() => {
 .session-quote-costs .line {
   min-height: 62rpx;
 }
-.quote-fee-line {
+.home-rate-line {
+  min-height: 72rpx;
+  margin-top: 8rpx;
+  color: #666;
+  font-size: 24rpx;
+}
+.home-payout-line {
+  padding-top: 20rpx;
   border-top: 1rpx solid #e7e7ef;
 }
 .quote-fee-values {
