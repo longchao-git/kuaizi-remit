@@ -40,7 +40,7 @@
         <view class="line home-head">
           <view class="brand">
             <view class="brand-tile"><image src="/static/remit/logo-home.svg" mode="aspectFit" /></view>
-            <view><text class="brand-name">筷子闪汇</text><text class="brand-en">KUAIZI REMIT</text></view>
+            <view><text class="brand-name">筷子闪汇</text><view class="brand-en" aria-label="KUAIZI REMIT"><text v-for="(letter, i) in brandEnLetters" :key="i" aria-hidden="true">{{ letter }}</text></view></view>
           </view>
           <button role="button" tabindex="0" class="support icon-control" aria-label="帮助与客服" @tap="go(35)">
             <image src="/static/remit/support.svg" mode="aspectFit" />
@@ -138,7 +138,7 @@
             <view class="brand-tile login-tile"
               ><image src="/static/remit/logo-login.svg" mode="aspectFit"
             /></view>
-            <view><text class="brand-name">筷子闪汇</text><text class="brand-en">KUAIZI REMIT</text></view>
+            <view><text class="brand-name">筷子闪汇</text><view class="brand-en" aria-label="KUAIZI REMIT"><text v-for="(letter, i) in brandEnLetters" :key="i" aria-hidden="true">{{ letter }}</text></view></view>
           </view>
           <text class="heading">欢迎使用筷子闪汇</text>
           <text class="description">输入手机号，登录或创建您的账户</text>
@@ -206,9 +206,9 @@
           </view>
           <button
             role="button"
-            :tabindex="remaining > 0 || smsBusy ? -1 : 0"
+            :tabindex="remaining > 0 || smsBusy || smsSending ? -1 : 0"
             class="text-button"
-            :disabled="remaining > 0 || smsBusy"
+            :disabled="remaining > 0 || smsBusy || smsSending"
             @tap="requestCode"
           >
             {{ remaining > 0 ? remaining + " 秒后可重新发送" : "重新发送验证码" }}
@@ -348,6 +348,14 @@
         <RemitEmptyState v-else title="没有匹配的可用国家或区号" />
       </view>
     </view>
+    <view v-if="rulesOpen" class="sheet-overlay rules-overlay">
+      <view class="sheet-scrim" aria-hidden="true" @tap="rulesOpen = false" />
+      <view class="rules-dialog" role="dialog" aria-modal="true" aria-label="汇款服务说明">
+        <text class="rules-title">汇款服务说明</text>
+        <text v-for="notice in notices" :key="notice" class="rules-line">{{ notice }}</text>
+        <button role="button" tabindex="0" class="primary rules-confirm" @tap="rulesOpen = false">确定</button>
+      </view>
+    </view>
     <ChoiceSheet
       v-if="couponChoiceOpen"
       title="选择优惠券"
@@ -360,6 +368,7 @@
 </template>
 
 <script setup lang="ts">
+const brandEnLetters = Array.from("KUAIZI\u00a0REMIT");
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { onBackPress, onHide, onShow } from "@dcloudio/uni-app";
 import { AuthRepository } from "@/modules/auth/repository/AuthRepository";
@@ -416,6 +425,8 @@ const authenticatedMember = ref<CurrentUser>();
 const pageVisible = ref(true);
 const memberAuth = new AuthRepository();
 const smsBusy = ref(false);
+const smsSending = ref(false);
+const rulesOpen = ref(false);
 let pendingLogin: Awaited<ReturnType<AuthRepository["loginRemitSms"]>> | undefined;
 let loggingOut = false;
 const {
@@ -851,7 +862,7 @@ function startCountdown() {
 }
 
 async function requestCode() {
-  if (smsBusy.value) return;
+  if (smsBusy.value || smsSending.value) return;
   const error = screen.value === 3 ? codeError : loginError;
   error.value = "";
   const number = loginMobile.value;
@@ -861,30 +872,41 @@ async function requestCode() {
     return;
   }
   refreshCountdown();
-  try {
-    smsBusy.value = true;
-    let testCode: string | undefined;
-    if (issuedFor !== number || remaining.value === 0) {
-      if (smsLoginEnabled) {
-        const result = await memberAuth.sendRemitSms(number);
-        let autofill = smsAutofillEnabled;
-        // #ifdef APP-PLUS
-        autofill ||= import.meta.env.VITE_REMIT_APK_SMS_AUTOFILL === "true"
-          && number.startsWith("+86") && uni.getSystemInfoSync().platform === "android";
-        // #endif
-        testCode = autofill ? result?.test_code : undefined;
-      }
-      if (loginMobile.value !== number || screen.value !== currentScreen) return;
-      issuedFor = number;
-      startCountdown();
-    }
-    code.value = testCode ?? "";
+  const needsSend = issuedFor !== number || remaining.value === 0;
+  if (!needsSend) {
     codeError.value = "";
     go(3);
+    return;
+  }
+  // 先进入验证码页并开始倒计时，短信在后台发送，避免等待短信通道返回时停在“请稍候”。
+  issuedFor = number;
+  startCountdown();
+  code.value = "";
+  codeError.value = "";
+  go(3);
+  try {
+    smsSending.value = true;
+    if (smsLoginEnabled) {
+      const result = await memberAuth.sendRemitSms(number);
+      let autofill = smsAutofillEnabled;
+      // #ifdef APP-PLUS
+      autofill ||= import.meta.env.VITE_REMIT_APK_SMS_AUTOFILL === "true"
+        && number.startsWith("+86") && uni.getSystemInfoSync().platform === "android";
+      // #endif
+      const testCode = autofill ? result?.test_code : undefined;
+      if (testCode && issuedFor === number && !code.value) code.value = testCode;
+    }
   } catch (reason) {
-    error.value = getErrorMessage(reason, "验证码发送失败，请稍后重试");
+    if (issuedFor === number) {
+      issuedFor = "";
+      resendAt = 0;
+      refreshCountdown();
+    }
+    const message = getErrorMessage(reason, "验证码发送失败，请稍后重试");
+    if (screen.value === 3) codeError.value = message;
+    else error.value = message;
   } finally {
-    smsBusy.value = false;
+    smsSending.value = false;
   }
 }
 
@@ -931,6 +953,10 @@ function showCodeHelp() {
 }
 
 function showAgreement(kind: "terms" | "privacy" | "rules") {
+  if (kind === "rules") {
+    rulesOpen.value = true;
+    return;
+  }
   // #ifdef APP-PLUS || H5
   if (kind !== "rules") {
     uni.navigateTo({

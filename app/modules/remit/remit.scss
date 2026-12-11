@@ -150,9 +150,15 @@
     font-size: 34rpx;
     font-weight: 700;
   }
+  .brand > view:last-child {
+    display: inline-block;
+  }
   .brand-en {
-    font-size: 19rpx;
-    letter-spacing: 1.4rpx;
+    /* 英文逐字母两端分布，与“筷子闪汇”左右边缘对齐，不比中文长。 */
+    display: flex;
+    justify-content: space-between;
+    font-size: 17rpx;
+    line-height: 1.4;
     color: #666;
   }
   .brand-tile {
@@ -847,6 +853,37 @@
     z-index: 10;
     display: flex;
     align-items: flex-end;
+  }
+  .rules-overlay {
+    align-items: center;
+    justify-content: center;
+  }
+  .rules-dialog {
+    position: relative;
+    width: calc(100% - 128rpx);
+    box-sizing: border-box;
+    padding: 48rpx 40rpx 32rpx;
+    border-radius: 40rpx;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .rules-title {
+    font-size: 34rpx;
+    font-weight: 700;
+    margin-bottom: 24rpx;
+  }
+  .rules-line {
+    display: block;
+    font-size: 28rpx;
+    line-height: 1.7;
+    color: #555;
+  }
+  .rules-confirm {
+    width: 100%;
+    margin-top: 36rpx;
   }
   .sheet-scrim {
     position: absolute;

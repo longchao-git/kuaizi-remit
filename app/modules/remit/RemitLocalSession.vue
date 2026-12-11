@@ -364,7 +364,7 @@
       <view class="line home-head session-home-head">
         <view class="brand">
           <view class="brand-tile"><image src="/static/remit/logo-home.svg" mode="aspectFit" /></view>
-          <view><text class="brand-name">筷子闪汇</text><text class="brand-en">KUAIZI REMIT</text></view>
+          <view><text class="brand-name">筷子闪汇</text><view class="brand-en" aria-label="KUAIZI REMIT"><text v-for="(letter, i) in brandEnLetters" :key="i" aria-hidden="true">{{ letter }}</text></view></view>
         </view>
         <button class="support icon-control home-support" role="button" aria-label="帮助与客服"
           hover-class="none" :disabled="busy" @tap="helpOpen = true">
@@ -500,6 +500,7 @@
 </template>
 
 <script setup lang="ts">
+const brandEnLetters = Array.from("KUAIZI\u00a0REMIT");
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { AuthRepository } from '@/modules/auth/repository/AuthRepository';
 import type { CurrentUser } from '@/modules/profile/domain/CurrentUser';
