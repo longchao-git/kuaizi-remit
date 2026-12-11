@@ -103,7 +103,8 @@ final class YabandBankCheckout
             && config('yaband_remit.environment') === 'production'
             && config('yaband_remit.production_bank_checkout_enabled') === true
             && config('yaband_remit.callback_verification_enabled') === true
-            && is_string($mid) && trim($mid) !== '' && $mid !== '700001'
+            // 雅本正式与测试共用 MID 700001（密钥不同），以正式接口地址区分环境。
+            && is_string($mid) && trim($mid) !== ''
             && self::validHttpsUrl($url)
             && strtolower((string) parse_url($url, PHP_URL_HOST)) !== 'remittestv2.yabandpay.com'
             && parse_url($url, PHP_URL_QUERY) === null && parse_url($url, PHP_URL_FRAGMENT) === null;

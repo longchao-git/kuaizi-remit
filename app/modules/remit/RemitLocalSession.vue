@@ -393,15 +393,13 @@
             <view class="flag eu"><image src="/static/remit/eu.png" mode="scaleToFill" /></view><text>EUR</text>
             <input v-model="amount" type="digit" maxlength="12" class="currency-amount" aria-label="汇款金额" />
           </view>
-          <template v-if="quote">
-            <view class="line quote-label"><text>收款金额</text><text class="muted">{{ quote.eta }}</text></view>
-            <view class="currency">
-              <image class="flag" src="/static/remit/china.svg" mode="aspectFit" /><text>CNY</text>
-              <text class="currency-amount accent" :class="{ 'wide-amount': formatAmount(quote.payout_minor).length >= 11 }">
-                {{ formatAmount(quote.payout_minor) }}
-              </text>
-            </view>
-          </template>
+          <view class="line quote-label"><text>收款金额</text><text class="muted">{{ quote?.eta ?? '' }}</text></view>
+          <view class="currency">
+            <image class="flag" src="/static/remit/china.svg" mode="aspectFit" /><text>CNY</text>
+            <text class="currency-amount accent" :class="{ 'wide-amount': receiveAmountText.length >= 11, 'receive-pending': !quote }">
+              {{ receiveAmountText }}
+            </text>
+          </view>
           <view class="line payout">
             <view>
               <text>{{ payoutMethod === 'bank' ? '银行卡收款' : '微信收款' }}</text>
@@ -482,7 +480,7 @@
 
 <script setup lang="ts">
 const brandEnLetters = Array.from("KUAIZI\u00a0REMIT");
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { AuthRepository } from '@/modules/auth/repository/AuthRepository';
 import type { CurrentUser } from '@/modules/profile/domain/CurrentUser';
 import request, { UnauthorizedError } from '@/request/http';
@@ -600,7 +598,7 @@ const canSwitchToIdeal = computed(() => {
   return Boolean(result && !result.can_submit && result.payment_method !== 'ideal' && result.payment_options?.ideal);
 });
 const quoteActionLabel = computed(() => {
-  if (!quote.value) return '获取汇款报价';
+  if (!quote.value) return '开始汇款';
   if (canSwitchToIdeal.value) return '选择付款方式';
   return quote.value.can_submit && !quoteExpired.value ? '开始汇款' : '重新报价';
 });
@@ -626,6 +624,13 @@ const confirmation = ref<{
 const busy = ref(false);
 const inboxOpen = ref(false);
 const quoting = ref(false);
+/** 输入金额后自动试算（不弹加载层），对应原型“输入即显示收款金额”。 */
+const autoQuoting = ref(false);
+let autoQuoteTimer: ReturnType<typeof setTimeout> | undefined;
+const receiveAmountText = computed(() => {
+  if (quote.value) return formatAmount(quote.value.payout_minor);
+  return autoQuoting.value ? '计算中…' : '—';
+});
 const targetNotice = ref<string>();
 const chatOpen = ref(false);
 const chatOrdersOpen = ref(false);
@@ -1059,6 +1064,13 @@ watch([amount, paymentMethod, payoutMethod, selectedCoupon], () => {
   error.value = '';
 }, { flush: 'sync' });
 
+watch([amount, paymentMethod, payoutMethod, selectedCoupon, member, onHome, busy], scheduleAutoQuote, { immediate: true });
+watch(quoteExpired, (expired) => {
+  // 首页上的报价过期后自动刷新，保持收款金额可用。
+  if (expired) scheduleAutoQuote();
+});
+onUnmounted(() => clearTimeout(autoQuoteTimer));
+
 watch(quote, (result, _, onCleanup) => {
   quoteExpired.value = false;
   if (!result?.expires_at) return;
@@ -1201,12 +1213,13 @@ function confirmClosure() {
   });
 }
 
-async function requestQuote(method: QuoteEstimate['payment_method']) {
+async function requestQuote(method: QuoteEstimate['payment_method'], silent = false) {
   const principal = parseRemittanceAmountMinor(amount.value);
   if (!isRemittanceAmountAllowed(principal)) {
     throw new Error(remittanceAmountError);
   }
-  quoting.value = true;
+  const flag = silent ? autoQuoting : quoting;
+  flag.value = true;
   try {
     const result = await request.post<QuoteEstimate>('app/remittance/quotes', {
       principal_minor: principal,
@@ -1220,7 +1233,32 @@ async function requestQuote(method: QuoteEstimate['payment_method']) {
     }
     return result;
   } finally {
-    quoting.value = false;
+    flag.value = false;
+  }
+}
+
+function scheduleAutoQuote() {
+  clearTimeout(autoQuoteTimer);
+  if (!member.value || !onHome.value || busy.value) return;
+  if (quote.value && quoteExpired.value) {
+    quoteRevision++;
+    quote.value = undefined;
+  }
+  if (quote.value) return;
+  if (!isRemittanceAmountAllowed(parseRemittanceAmountMinor(amount.value))) return;
+  autoQuoteTimer = setTimeout(() => { void autoEstimate(); }, 600);
+}
+
+async function autoEstimate() {
+  if (busy.value || quoting.value || autoQuoting.value || quote.value || !member.value || !onHome.value) return;
+  const revision = quoteRevision;
+  try {
+    const result = await requestQuote(paymentMethod.value, true);
+    if (revision === quoteRevision && member.value) quote.value = result;
+  } catch (reason) {
+    if (revision !== quoteRevision) return;
+    if (reason instanceof UnauthorizedError) expire();
+    else error.value = reason instanceof Error ? reason.message : '暂时无法显示报价，请稍后重试。';
   }
 }
 
@@ -1249,7 +1287,12 @@ function continueQuote() {
     paymentEditor.value = 'ideal';
     return;
   }
-  return estimate();
+  clearTimeout(autoQuoteTimer);
+  return estimate().then(() => {
+    // 原型按钮直接“开始汇款”：报价可提交时接着进入下单。
+    const fresh = quote.value;
+    if (!result && fresh?.can_submit && fresh.expires_at && fresh.expires_at * 1000 > Date.now()) return confirmOrder(fresh);
+  });
 }
 
 function openPayoutMethodChoice() {

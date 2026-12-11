@@ -10,6 +10,7 @@ use App\Repository\Remittance\RemittanceRuleRepository;
 use App\Repository\Remittance\YabandRemitMemberRepository;
 use App\Service\Remittance\RemittanceChannels;
 use App\Service\Remittance\Yaband\Contract\YabandRemitSigner;
+use App\Service\Remittance\Yaband\YabandBankCheckout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -447,7 +448,6 @@ final class YabandBankCheckoutTest extends TestCase
             'yaband_remit.production_bank_checkout_enabled' => false,
             'yaband_remit.callback_verification_enabled' => false,
             'yaband_remit.production_ideal_fee_basis_points' => null,
-            'yaband_remit.mid' => '700001',
             'yaband_remit.base_url' => 'https://remittestv2.yabandpay.com/',
         ] as $key => $value) {
             $previous = config($key);
@@ -963,12 +963,23 @@ final class YabandBankCheckoutTest extends TestCase
         ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT);
     }
 
-    private function configureProduction(bool $linkMember = true): void
+    public function test_production_accepts_the_shared_merchant_id_on_the_production_host(): void
+    {
+        // 雅本正式环境与测试环境同为 MID 700001，仅密钥和接口地址不同。
+        config(['yaband_remit.mid' => '700001', 'yaband_remit.base_url' => 'https://remitapi.yabandpay.com']);
+        $this->configureProduction(mid: '700001', baseUrl: 'https://remitapi.yabandpay.com');
+        $scope = app(RemittanceChannels::class)->yabandScope();
+
+        $this->assertTrue(YabandBankCheckout::supports($scope, 'ideal', false));
+        $this->postJson('/app/remittance/quotes', self::QUOTE)->assertOk();
+    }
+
+    private function configureProduction(bool $linkMember = true, string $mid = '900001', string $baseUrl = 'https://production.example.test'): void
     {
         config([
             'yaband_remit.environment' => 'production',
-            'yaband_remit.mid' => '900001',
-            'yaband_remit.base_url' => 'https://production.example.test',
+            'yaband_remit.mid' => $mid,
+            'yaband_remit.base_url' => $baseUrl,
             'yaband_remit.production_bank_checkout_enabled' => true,
             'yaband_remit.production_ideal_fee_basis_points' => 90,
             'yaband_remit.callback_verification_enabled' => true,

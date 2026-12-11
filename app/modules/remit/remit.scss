@@ -771,6 +771,11 @@
     font-size: 32rpx;
     overflow-wrap: anywhere;
   }
+  .currency-amount.receive-pending {
+    color: #a3a6b4;
+    font-size: 32rpx;
+    font-weight: 500;
+  }
   .payout {
     font-size: 26rpx;
   }
